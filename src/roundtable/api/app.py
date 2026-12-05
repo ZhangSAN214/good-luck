@@ -40,6 +40,7 @@ def create_app(service: RoundtableService | None = None, lan: LanAccess | None =
         app.state.service.start_butler()
         app.state.service.start_desk_weekly()
         app.state.service.start_gamemode()
+        app.state.service.start_wechat()
         try:
             yield
         finally:

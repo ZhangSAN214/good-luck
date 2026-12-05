@@ -107,6 +107,21 @@ LAN_PUBLIC = frozenset(
 
 LAN_PUBLIC_PREFIX = ("/img/app/",)
 
+# 微信通道的回调（docs/WECHAT.md）：企业微信的服务器从公网来，不会登录。
+# 只放行这一个路径的 GET / POST，
+# 处理时验企业微信的签名、时间戳和加密（core/wechat/wecom.py），通道没开或签名不对一律 403。
+WECHAT_CALLBACK = "/wechat/callback"
+WECHAT_MAX_BODY = 64 * 1024
+_CALLBACK_METHODS = frozenset({"GET", "POST"})
+
+
+def _wechat_callback(scope: dict[str, Any], path: str) -> bool:
+    return (
+        path == WECHAT_CALLBACK
+        and scope["type"] == "http"
+        and scope.get("method") in _CALLBACK_METHODS
+    )
+
 
 def _client(scope: dict[str, Any]) -> str | None:
     client = scope.get("client")
@@ -143,6 +158,13 @@ class LanGate:
             await self.app(scope, receive, send)
             return
         client, path = _client(scope), scope.get("path", "")
+        if (
+            path == WECHAT_CALLBACK
+            and scope["type"] == "http"
+            and scope.get("method") in _CALLBACK_METHODS
+        ):
+            await self.app(scope, receive, send)
+            return
         if not self.lan.enabled:
             if is_remote(client):
                 await _deny(scope, receive, send, 403, "圆桌没有对局域网开放")

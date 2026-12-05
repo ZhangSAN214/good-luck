@@ -30,6 +30,8 @@ dependencies = [
     "holidays>=0.60",
     # 游戏模式：读 NVIDIA 显卡的占用和显存（纯 Python，调用驱动自带的 nvml.dll）
     "nvidia-ml-py>=12.535; sys_platform == 'win32'",
+    # 微信通道：企业微信回调的 AES 解密（docs/WECHAT.md）
+    "cryptography>=42",
 ]
 
 [project.scripts]

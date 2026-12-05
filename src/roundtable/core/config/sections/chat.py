@@ -960,3 +960,41 @@ class PlainTalkRules(_Strict):
     enabled: bool = True
     roles: list[str] = Field(default_factory=list)
     check: PlainTalkCheck = PlainTalkCheck()
+
+
+class WeChatRules(_Strict):
+    """微信通道（docs/WECHAT.md，2026-12-05 用户定）：成员主动找你、睡醒回你时推到微信；
+    你在微信里回，进那位成员的私聊。默认关。
+
+    现在走企业微信自建应用 + 微信插件（``wecom_app``）；以后换官方 ClawBot 只加一种 transport。
+    key 只写环境变量名（.env 里填），这里只放不机密的设置。
+    """
+
+    enabled: bool = False
+    transport: Literal["wecom_app"] = "wecom_app"
+    api_base: str = "https://qyapi.weixin.qq.com"
+    agent_id: int = Field(default=0, ge=0)  # 自建应用的 AgentId（应用详情页）
+    to_user: str = ""  # 你在企业微信里的账号（通讯录 → 你 → 账号）；只发给这一个人
+    corp_id_env: str = "WECOM_CORP_ID"
+    secret_env: str = "WECOM_APP_SECRET"
+    token_env: str = "WECOM_CALLBACK_TOKEN"
+    aes_key_env: str = "WECOM_CALLBACK_AES_KEY"
+    poll_seconds: float = Field(default=5.0, ge=1, le=300)  # 多久看一次有没有要推的
+    web_quiet_minutes: float = Field(default=10.0, ge=0, le=1440)  # 你刚在网页上说过话就不推
+    backlog_minutes: float = Field(default=30.0, ge=1, le=1440)  # 只推这么久以内的（停机后不刷屏）
+    max_chars: int = Field(default=600, ge=50, le=680)  # 一条最多几个字（上限 2048 字节）
+    max_failures: int = Field(default=3, ge=1, le=20)  # 同一条连续发不出去几次就跳过
+    timeout_s: float = Field(default=10.0, ge=1, le=60)
+    name_sep: str = "："  # 「克劳德：……」
+    # full 推正文；name_only 只推「谁发来一条新消息」（锁屏不露正文，2026-12-05 小组评审建议）
+    preview: Literal["full", "name_only"] = "full"
+    name_only_text: str = "发来一条新消息（直接回复就是回她，正文回圆桌看）"
+    mention_prefixes: list[str] = Field(default_factory=lambda: ["@", "＠"])  # 「@克劳德 ……」换人
+    help_words: list[str] = Field(default_factory=lambda: ["成员", "帮助", "/help"])
+    media_placeholder: str = "[图片或表情，回圆桌看]"
+    help_text: str = "直接回就是回给最后找你的那位；开头写「@名字」换人。现在能找的："
+    no_member_text: str = "先写「@名字 想说的话」选一位。现在能找的："
+    not_text_text: str = "现在只能收文字，图片和语音请回圆桌发。"
+    # 你上次回话之后有两位以上找过你、这句又没写 @：先问回给谁，不猜（{names} 换成她们的名字）
+    ambiguous_text: str = "这会儿{names}都找过你，这句回给谁？写「@名字 想说的话」。"
+    switched_text: str = "好，现在和{name}说话。"
