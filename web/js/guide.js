@@ -122,6 +122,7 @@ export const FEATURES = [
       { name: '外观', what: '在方舟式外观和原来的外观之间切换。', steps: ['在下面「常用工具」点「外观」'], open: { click: '#skin' } },
       { name: '平板', what: '在家里的平板、手机上用圆桌。', steps: ['点「平板」', '设口令，或扫码配对'], open: { click: '#lanbtn' } },
       { name: '让显卡（游戏模式）', what: '你玩游戏时圆桌自动让出显卡。', steps: ['点「让显卡」', '打开自动，或手动开 / 关'], open: { click: '#gamemodebtn' } },
+      { name: '微信', what: '成员在私聊里找你时推到你的微信，你在微信里直接回她（要先按 docs/WECHAT.md 设置企业微信）。', steps: ['点「微信」看状态', '需要时暂停或恢复'], open: { click: '#wechatbtn' } },
       { name: '备份', what: '整库备份成员的记忆、关系和聊天，坏了一键恢复。', steps: ['点「备份」', '「现在备份」，需要时选一份恢复'], open: { click: '#backupbtn' } },
       { name: '星图', what: '圆桌和每位成员的立体星图，看变化和缺口。', steps: ['点「星图」', '拖动转动，点星看详情'], open: { click: '#starmapbtn' } },
       { name: '上网', what: '看成员自己逛了什么网站、去哪旅行。', steps: ['点「上网」', '看浏览记录，或让她看一个视频'], open: { click: '#wanderbtn' } },

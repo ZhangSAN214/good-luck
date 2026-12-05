@@ -275,6 +275,8 @@ export const lanLogout = () => api('/api/lan/logout', { method: 'POST' });
 
 // 整库备份（docs/BACKUP.md）：只能在电脑本机上调用
 export const backupStatus = () => api('/api/backup');
+export const wechatStatus = () => api('/api/wechat');
+export const wechatPause = (paused) => api('/api/wechat', { method: 'PUT', body: { paused } });
 export const backupCheckpoint = (label) => api('/api/backup/checkpoint', { method: 'POST', body: { label } });
 export const backupRestore = (name) => api('/api/backup/restore', { method: 'POST', body: { name } });
 // 游戏模式（docs/GAMEMODE.md）

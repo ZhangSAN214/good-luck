@@ -745,6 +745,15 @@ class RoundtableService(
     def wechat_status(self) -> dict[str, Any]:
         return self.wechat.status()
 
+    def wechat_set_paused(self, paused: bool) -> dict[str, Any]:
+        """网页卡片的暂停 / 恢复：暂停后不推、收到的话也不交给成员，立刻生效（不用重启）。"""
+        if not self.wechat.enabled:
+            raise ServiceError(
+                "微信通道没开：先在 config/roundtable.local.yaml 里打开（docs/WECHAT.md）"
+            )
+        self.wechat.set_paused(paused)
+        return self.wechat.status()
+
     def wechat_verify(self, params: dict[str, str]) -> str:
         """企业微信后台保存回调地址时的验证。签名不对 403。"""
         try:

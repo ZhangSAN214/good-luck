@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from tests.web.conftest import wait_until
 
-TUCKED = ["#bootcfg", "#skin", "#lanbtn", "#gamemodebtn", "#backupbtn", "#starmapbtn", "#wanderbtn"]
+TUCKED = [
+    "#bootcfg",
+    "#skin",
+    "#lanbtn",
+    "#gamemodebtn",
+    "#backupbtn",
+    "#wechatbtn",
+    "#starmapbtn",
+    "#wanderbtn",
+]
 
 
 def test_settings_lists_every_page_and_tucks_toolbar(serve, page):

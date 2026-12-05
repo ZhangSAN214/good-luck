@@ -43,6 +43,7 @@ import { Moments } from './moments.js';
 import { BootSettings } from './bootcfg.js';
 import { LanPanel } from './lan.js';
 import { BackupPanel } from './backup.js';
+import { WeChatPanel } from './wechat.js';
 import { GameModePanel } from './gamemode.js';
 import { StarMap } from './starmap.js';
 import { FirstAidPanel } from './firstaid.js';
@@ -218,6 +219,9 @@ new LanPanel($('#landlg'), $('#lanbtn'), {
     signOut: API.lanSignOut,
     logout: API.lanLogout,
   },
+});
+new WeChatPanel($('#wechatdlg'), $('#wechatbtn'), {
+  api: { status: API.wechatStatus, pause: API.wechatPause },
 });
 new BackupPanel($('#backupdlg'), $('#backupbtn'), {
   api: { status: API.backupStatus, checkpoint: API.backupCheckpoint, restore: API.backupRestore },
