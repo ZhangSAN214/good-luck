@@ -30,6 +30,7 @@ from roundtable.core.steps import check_pipelines
 from roundtable.core.storage import Repository, connect
 from roundtable.core.storage.db import MigrationError
 from roundtable.core.tools import Sandbox, pick_sandbox
+from roundtable.core.wechat.wecom import key_names as wechat_key_names
 
 PROJECT_ROOT = DEFAULT_CONFIG_DIR.parent
 DEFAULT_DB = PROJECT_ROOT / "data" / "roundtable.db"
@@ -161,6 +162,8 @@ class Runtime:
     # 游戏模式（docs/GAMEMODE.md）：玩游戏 / 别的程序用显卡时让出显卡；为空表示不管
     gamemode: GameMode | None = None
     weekly: WeeklyCap | None = None  # 渠道每周花费上限（dsh 工作台把自己花的登记进去）
+    # 微信通道的 key（企业微信，docs/WECHAT.md）；为空表示没有（测试中注入）
+    wechat_keys: KeyRing | None = None
 
     @classmethod
     def build(
@@ -188,10 +191,14 @@ class Runtime:
         check_pipelines(config)
 
         real_pc = providers is None
+        wechat_keys: KeyRing | None = None
         if providers is None:
             names = [c.key_env for c in config.models.channels.values() if c.key_env]
             names += [p.key_env for p in config.models.search_providers.values() if p.key_env]
             keys = KeyRing.from_env(names, environ=environ, dotenv_path=dotenv_path)
+            wechat_keys = KeyRing.from_env(
+                wechat_key_names(config.roundtable.wechat), environ=environ, dotenv_path=dotenv_path
+            )
             built, missing = build_providers(
                 config.models, keys, config.roundtable.request.timeout_s
             )
@@ -296,6 +303,7 @@ class Runtime:
             backup_dir=backup_dir,
             gamemode=gamemode,
             weekly=weekly,
+            wechat_keys=wechat_keys,
         )
 
     def sandbox(self) -> tuple[Sandbox | None, str | None]:

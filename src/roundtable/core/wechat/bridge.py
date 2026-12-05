@@ -1,0 +1,136 @@
+"""微信通道的总开关（docs/WECHAT.md）：后台每隔几秒把该推的私聊消息发到微信；
+回调里收到你在微信发的话，交给对应成员（由 service 发进私聊）。
+
+只接受 ``to_user``（你自己）发来的消息，别人发的一律不理。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from roundtable.core.chat import ChatMember
+from roundtable.core.providers.secrets import KeyRing
+from roundtable.core.wechat.relay import Relay, Route
+from roundtable.core.wechat.wecom import Inbound, WeComApp, WeComError, key_names
+
+log = logging.getLogger(__name__)
+
+# transport 名 → 实现（以后加官方 ClawBot 只在这里登记一种，不在别处写分支）
+TRANSPORTS: dict[str, type[WeComApp]] = {"wecom_app": WeComApp}
+
+
+class WeChatBridge:
+    def __init__(
+        self,
+        rt: Any,
+        keys: KeyRing,
+        members: Callable[[], Sequence[ChatMember]],
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.rules = rt.config.roundtable.wechat
+        self.app = TRANSPORTS[self.rules.transport](
+            self.rules, keys, transport=transport, clock=clock
+        )
+        self.relay = Relay(rt.repo, self.rules, members, rt.budget.now)
+        self.members = members
+        self.now: Callable[[], datetime] = rt.budget.now
+        self.last_error: str | None = None
+        self.last_sent: str | None = None
+
+    @staticmethod
+    def env_names(rules: Any) -> list[str]:
+        return key_names(rules)
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.rules.enabled)
+
+    def status(self) -> dict[str, Any]:
+        """给网页 / 命令行看：开没开、缺哪些 .env 变量（只有名字）、最近一次出错。"""
+        names = {m.id: m.name for m in self.members()}
+        last = self.relay.last_member()
+        return {
+            "enabled": self.enabled,
+            "transport": self.rules.transport,
+            "can_send": self.app.can_send() and bool(self.rules.to_user),
+            "can_receive": self.app.can_receive(),
+            "missing_env": self.app.missing(),
+            "to_user_set": bool(self.rules.to_user),
+            "agent_id_set": self.rules.agent_id > 0,
+            "last_member": names.get(last, last) if last else None,
+            "last_sent": self.last_sent,
+            "last_error": self.last_error,
+        }
+
+    # ---------- 推 ----------
+
+    async def tick(self) -> int:
+        """推一轮，返回推出去的条数。一条发不出去就停在它这里，下次再试（连续失败几次跳过）。"""
+        if not self.enabled or not self.app.can_send() or not self.rules.to_user:
+            return 0
+        sent = 0
+        for item in self.relay.pending():
+            try:
+                for part in item.parts:
+                    await self.app.send_text(part)
+            except WeComError as exc:
+                self.last_error = str(exc)
+                log.warning("微信通道：发不出去（%s）", exc)
+                if not self.relay.failed(item):
+                    self.relay.hold(item)
+                break
+            self.relay.done(item)
+            self.last_sent = self.now().isoformat(timespec="seconds")
+            self.last_error = None
+            sent += 1
+        return sent
+
+    async def say(self, text: str) -> None:
+        """直接回你一句（帮助、提示）。发不出去只记下错误。"""
+        try:
+            await self.app.send_text(text)
+        except WeComError as exc:
+            self.last_error = str(exc)
+
+    # ---------- 收 ----------
+
+    def verify(self, params: Mapping[str, str]) -> str:
+        if not self.enabled:
+            raise WeComError("微信通道没开")
+        return self.app.verify_url(
+            params.get("msg_signature", ""),
+            params.get("timestamp", ""),
+            params.get("nonce", ""),
+            params.get("echostr", ""),
+        )
+
+    def receive(self, params: Mapping[str, str], body: bytes) -> Route | None:
+        """解开一条回调。不是你发的、重发的、不是文字的 → 不交给成员（后者回一句提示）。"""
+        if not self.enabled:
+            raise WeComError("微信通道没开")
+        msg: Inbound = self.app.parse(
+            params.get("msg_signature", ""),
+            params.get("timestamp", ""),
+            params.get("nonce", ""),
+            body,
+        )
+        if not self.rules.to_user or msg.user != self.rules.to_user:
+            return None  # 只认你自己
+        if msg.kind == "event":
+            return None  # 进入应用、关注之类的事件
+        if self.relay.seen(msg.msg_id):
+            return None
+        if msg.kind != "text":
+            return Route(None, "", self.rules.not_text_text)
+        return self.relay.route(msg.text)
+
+    async def aclose(self) -> None:
+        await self.app.aclose()

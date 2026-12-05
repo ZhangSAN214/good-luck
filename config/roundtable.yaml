@@ -2506,6 +2506,20 @@ backup:
   keep_checkpoints: 10  # 存档点留 10 份
   check_minutes: 60     # 开着时每小时看一眼今天备份了没
 
+# 微信通道（docs/WECHAT.md，2026-12-05 你定）：成员主动找你、睡醒回你时推到微信；你在微信里回，进她的私聊。
+# 默认关。走企业微信自建应用 + 微信插件；key 填 .env（WECOM_*），agent_id 和 to_user 写在
+# config/roundtable.local.yaml 的 wechat 下（不进 git）。你刚在网页上聊过就不往微信推，免得重复。
+wechat:
+  enabled: false
+  transport: wecom_app
+  agent_id: 0               # 自建应用的 AgentId
+  to_user: ""               # 你在企业微信里的账号（只发给你、只收你发的）
+  poll_seconds: 5           # 多久看一次有没有要推的
+  web_quiet_minutes: 10     # 你 10 分钟内在网页上说过话，就不往微信推
+  backlog_minutes: 30       # 只推半小时以内的（停机再开不刷屏）
+  max_chars: 600            # 一条微信最多 600 字，长的切开
+  preview: full             # full 推正文；name_only 只推「谁发来一条新消息」（锁屏不露正文）
+
 # 游戏模式（docs/GAMEMODE.md）：你玩游戏或别的程序在用显卡时，圆桌让出显卡；连续空闲 5 分钟后补跑。
 # 只管用本机显卡的渠道（models.yaml 里 gpu: true 的：本地出图、本地配音）；云端聊天照常。
 gamemode:

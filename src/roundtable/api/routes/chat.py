@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi.responses import PlainTextResponse, Response
 
 from roundtable.api.bodies import (
     AboutClassBody,
@@ -39,7 +39,7 @@ from roundtable.api.bodies import (
     ViewReplyBody,
     VoiceBody,
 )
-from roundtable.api.common import _byte_range, svc
+from roundtable.api.common import WECHAT_CALLBACK, WECHAT_MAX_BODY, _byte_range, svc
 from roundtable.core.service import CHAT_MEDIA_MAX, ServiceError
 
 router = APIRouter()
@@ -55,6 +55,31 @@ async def member_file(request: Request, path: str) -> Response:
     data, mime = svc(request).member_file(path)
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"}
     return Response(content=data, media_type=mime, headers=headers)
+
+
+# ---------- 微信通道（docs/WECHAT.md）：回调地址对公网开放（LanGate 只放行这一个路径），
+# 靠企业微信的签名和加密把关；状态页照常要登录 ----------
+
+
+@router.get("/api/wechat")
+async def wechat_status(request: Request) -> dict[str, Any]:
+    return svc(request).wechat_status()
+
+
+@router.get(WECHAT_CALLBACK)
+async def wechat_verify(request: Request) -> PlainTextResponse:
+    return PlainTextResponse(svc(request).wechat_verify(dict(request.query_params)))
+
+
+@router.post(WECHAT_CALLBACK)
+async def wechat_receive(request: Request) -> PlainTextResponse:
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > WECHAT_MAX_BODY:
+            raise ServiceError("请求太大", 413)
+    svc(request).wechat_receive(dict(request.query_params), body)
+    return PlainTextResponse("")
 
 
 @router.get("/api/chat/rooms")

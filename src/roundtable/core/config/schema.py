@@ -55,6 +55,7 @@ from roundtable.core.config.sections.chat import (
     WanderRules,
     WanderSite,
     WatchRules,
+    WeChatRules,
     _evening_hours,
 )
 from roundtable.core.config.sections.member_engine import (
@@ -1770,6 +1771,7 @@ class RoundtableConfig(_Strict):
     backup: BackupRules = BackupRules()
     gamemode: GameModeRules = GameModeRules()
     arcade: ArcadeRules = ArcadeRules()
+    wechat: WeChatRules = WeChatRules()
 
     @field_validator("prompts")
     @classmethod

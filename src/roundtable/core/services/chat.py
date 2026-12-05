@@ -193,10 +193,11 @@ class ChatService:
         quote: int | None = None,
         *,
         files: Sequence[str] = (),
+        via: str | None = None,
     ) -> dict[str, Any]:
         """用户发一条消息（可带图片 / 视频 / 语音、文件，可引用一条消息）；被选中的成员在后台
         依次回应。文件先用 upload() 上传；成员只看到文件名，要读里面的内容时交给办公室
-        （带着文件一起）。"""
+        （带着文件一起）。via 记从哪发来的（微信通道发来的是 ``wechat``，docs/WECHAT.md）。"""
         chat = self._chat_room(room)
         if chat.kind == "pair":
             raise ServiceError("这是成员之间的私聊，你只能看，不能发言")
@@ -211,6 +212,9 @@ class ChatService:
             hosts = self.rt.config.roundtable.chat.actions.video_hosts
             card = card_from_url(text, hosts, self.rt.repo.web_item_by_url(text))
             text, meta = chat_card_text(card), {"card": card}
+        looks = meta is not None  # 带图片 / 视频 / 语音 / 卡片时感官先看（来源标记不算）
+        if via:
+            meta = {**(meta or {}), "via": via}
         try:
             msg, speakers = chat.post(text, meta, quote)
         except ValueError as exc:
@@ -218,7 +222,7 @@ class ChatService:
         self.rt.repo.mark_chat_read(chat.room, msg["id"])
         with contextlib.suppress(Exception):  # 状态出错不影响聊天
             self.engine.observe(self.rt.budget.now())  # 被 @、被批评的反射在回应前算进状态
-        mode = self.perceiver.mode_for(text) if meta else None
+        mode = self.perceiver.mode_for(text) if looks else None
         if mode:
             self._background(self._look_and_reply(chat, msg["id"], speakers, mode, chat.round))
         else:

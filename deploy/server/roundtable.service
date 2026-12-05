@@ -2,6 +2,7 @@
 # 只对 Tailscale 里的设备开放：ROUNDTABLE_LAN=tailscale 时公网来的请求一律 403；
 # 防火墙（ufw）也不对公网放行 8000 端口。不要改成 Tailscale Serve / Funnel 或 nginx 反向代理：
 # 经本机转发时所有请求看起来都来自本机，会绕过登录。
+# 例外：开微信通道（docs/WECHAT.md）时 ufw 放行 8000，公网只能访问 /wechat/callback（验签名），其余仍 403。
 [Unit]
 Description=Roundtable
 After=network-online.target tailscaled.service

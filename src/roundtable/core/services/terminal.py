@@ -177,6 +177,7 @@ class TerminalService:
                 "每天备份": self._backup_task,
                 "成员生活": self._life_task,
                 "革新例会": self._evolution_task,
+                "微信通道": self._wechat_task,
             }
         )
         found += firstaid.check_channels(channels)
@@ -308,6 +309,7 @@ class TerminalService:
                 self._evolution_task,
                 self._backup_task,
                 self._butler_task,
+                self._wechat_task,
                 self._weekly_task,
                 self._weekly_force,
             )
@@ -317,6 +319,9 @@ class TerminalService:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
+        if self._wechat is not None:
+            with contextlib.suppress(Exception):
+                await self._wechat.aclose()
         await self.rt.aclose()
 
     # ---------- 音乐卡片：电脑上正在放的歌（QQ 音乐等，经系统媒体控制）与本地封面 ----------

@@ -24,6 +24,8 @@ REVEAL_ALLOWED = {
     "src/roundtable/core/dsh/channel.py",
     # 超级电脑用 API 额度的助手：把那个渠道的 key 放进命令行子进程（2026-11-04 用户批准）
     "src/roundtable/core/supercomputer/credit.py",
+    # 微信通道：企业微信换 access_token、验回调签名和解密（docs/WECHAT.md，2026-12-05 用户定）
+    "src/roundtable/core/wechat/wecom.py",
 }
 
 SECRET_PATTERNS = [

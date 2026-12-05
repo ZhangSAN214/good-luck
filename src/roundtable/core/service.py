@@ -35,7 +35,7 @@ from roundtable.core.benchkit.weekly import Weekly
 from roundtable.core.budget import report as usage_report
 from roundtable.core.budget.channels import MonthSpend, save_priority
 from roundtable.core.budget.guard import day_window, month_window
-from roundtable.core.chat import ChatHub
+from roundtable.core.chat import ChatHub, dm_room
 from roundtable.core.chat_actions import sticker_packs
 from roundtable.core.chat_media import MAX_BYTES as CHAT_MEDIA_MAX
 from roundtable.core.chat_work import short_title
@@ -98,6 +98,9 @@ from roundtable.core.supercomputer import Butler, Supercomputer
 from roundtable.core.supercomputer.credit import CreditLauncher
 from roundtable.core.supercomputer.launch import CommandLauncher, HookLauncher
 from roundtable.core.wander import Wanderer
+from roundtable.core.wechat.bridge import WeChatBridge
+from roundtable.core.wechat.relay import VIA as WECHAT_VIA
+from roundtable.core.wechat.wecom import WeComError
 from roundtable.core.yourpc import WindowsPc
 
 try:  # dsh 工作台是可拔掉的外设：删掉整个 core/dsh/ 圆桌照常运行（docs/DSH.md，CI「拔掉 dsh」任务）
@@ -171,6 +174,9 @@ class RoundtableService(
         self._backup_task: asyncio.Task[None] | None = None
         self._butler: Butler | None = None
         self._butler_task: asyncio.Task[None] | None = None
+        # 微信通道（docs/WECHAT.md）：第一次用到时才建（测试用 use_wechat 换成假的）
+        self._wechat: WeChatBridge | None = None
+        self._wechat_task: asyncio.Task[None] | None = None
         # 游戏模式（docs/GAMEMODE.md）：游戏表用「关于你」的；排队补跑朋友圈配图
         self._gamemode_task: asyncio.Task[None] | None = None
         if runtime.gamemode is not None:
@@ -706,6 +712,64 @@ class RoundtableService(
             except Exception:  # noqa: BLE001 - 管家出错不影响其他功能，下次再看
                 log.exception("超级电脑管家：看表出错")
             await asyncio.sleep(self.butler.rules.tick_seconds)
+
+    # ---------- 微信通道（docs/WECHAT.md）：推成员的私聊消息、收你在微信里的回复 ----------
+
+    @property
+    def wechat(self) -> WeChatBridge:
+        if self._wechat is None:
+            keys = self.rt.wechat_keys or KeyRing({})
+            self._wechat = WeChatBridge(self.rt, keys, self.chats.everyone)
+        return self._wechat
+
+    def use_wechat(self, bridge: WeChatBridge) -> None:
+        """换一个微信通道（测试注入假的企业微信）。"""
+        self._wechat = bridge
+
+    def start_wechat(self) -> None:
+        """后台每隔几秒推一轮（只在正式启动的服务里调用；测试直接调 wechat_tick）。"""
+        if self._wechat_task is None and self.rt.config.roundtable.wechat.enabled:
+            self._wechat_task = asyncio.get_running_loop().create_task(self._wechat_loop())
+
+    async def _wechat_loop(self) -> None:
+        while True:
+            try:
+                await self.wechat_tick()
+            except Exception:  # noqa: BLE001 - 微信出错不影响其他功能，下次再推
+                log.exception("微信通道：推送出错")
+            await asyncio.sleep(self.rt.config.roundtable.wechat.poll_seconds)
+
+    async def wechat_tick(self) -> int:
+        return await self.wechat.tick()
+
+    def wechat_status(self) -> dict[str, Any]:
+        return self.wechat.status()
+
+    def wechat_verify(self, params: dict[str, str]) -> str:
+        """企业微信后台保存回调地址时的验证。签名不对 403。"""
+        try:
+            return self.wechat.verify(params)
+        except WeComError as exc:
+            raise ServiceError(str(exc), 403) from None
+
+    def wechat_receive(self, params: dict[str, str], body: bytes) -> None:
+        """回调收到一条：验过签名就马上返回（企业微信要 5 秒内回应），交给成员在后台做。"""
+        try:
+            route = self.wechat.receive(params, body)
+        except WeComError as exc:
+            raise ServiceError(str(exc), 403) from None
+        if route is not None and (route.member or route.reply):
+            self._background(self._wechat_deliver(route.member, route.text, route.reply))
+
+    async def _wechat_deliver(self, member: str | None, text: str, reply: str | None) -> None:
+        if reply:
+            await self.wechat.say(reply)
+        if not member:
+            return
+        try:
+            await self.chat_post(text, room=dm_room(member), via=WECHAT_VIA)
+        except ServiceError as exc:
+            await self.wechat.say(str(exc))
 
     def super_tick(self) -> dict[str, int]:
         if self.supercomputer.unavailable_reason():
