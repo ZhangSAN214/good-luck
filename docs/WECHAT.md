@@ -20,6 +20,7 @@
   记录仍只存本地，经过腾讯的只有推到微信的那几句和你在微信里回的话。
 - 官方 ClawBot 插件你的微信还没灰度到，先走企业微信；以后到了再换。
 - 颗粒度按圆桌惯例拆阶段（和 ChatGPT、Grok 小组讨论后定）：wechat-1 通道本身，wechat-2 网页开关与自检。
+  暂停时回调验证照常通过、收到的话不交给成员；网页上不填密钥。
 
 代码：`core/wechat/`（`crypto` 加解密、`wecom` 企业微信、`relay` 转发规则、`bridge` 总开关），
 服务 `service.py` 的 `wechat_*`，接口 `api/routes/chat.py`（`/wechat/callback`、`/api/wechat`），配置 `roundtable.yaml` 的 `wechat`。
@@ -95,7 +96,9 @@ systemctl restart roundtable
 在微信的「企业微信」会话里找到「圆桌」，发「成员」，应该马上回你一句能找谁。
 再发「@克劳德 在吗」（换成你成员的名字），她回你的话会推到微信。
 
-在电脑或手机上打开圆桌网页，`/api/wechat` 能看到通道状态：开没开、缺哪些 `.env` 变量（只显示名字）、最近一次出错。
+在电脑或手机上打开圆桌网页 →「设置」→ 常用工具里的「微信」，能看到通道状态：正常 / 暂停 / 没设完 / 出问题，
+缺哪些 `.env` 变量和设置项（只显示名字）、最近一次推送和收到的时间、最近出错，还能**暂停 / 恢复**（立刻生效，不用重启）。
+`roundtable doctor` 和网页「出问题点这里」也会查微信通道（没开就不查）。
 
 ## 设置项（`roundtable.yaml` 的 `wechat`，本机改写在 `roundtable.local.yaml`）
 
@@ -132,6 +135,8 @@ systemctl restart roundtable
 | `core/service.py` 的 `wechat_*`、`services/chat.py` 的 `chat_post(via=)` | 后台循环、回调交给成员（私聊消息 meta 记 `via: wechat`） |
 | `api/routes/chat.py`、`api/common.py` 的 `LanGate` | `/wechat/callback`（公网唯一放行的路径）、`/api/wechat` 状态 |
 | `config/sections/chat.py` 的 `WeChatRules` | 设置项 |
+| `web/js/wechat.js`、`PUT /api/wechat` | 「微信」卡片：状态、缺的设置、最近推送 / 收到、暂停 / 恢复（`app_settings` 的 `wechat:paused`） |
+| `core/firstaid.py` 的 `check_wechat` | doctor / 出问题点这里的微信检查：没设完、回调连续验不过（Token / Key 换了）、发不出去、暂停 |
 
 ## 已知不足
 
@@ -150,4 +155,5 @@ systemctl restart roundtable
 | `/api/wechat` 的 `last_error` 是 60020 | 「企业可信 IP」没填服务器 IP |
 | 微信里收到了但回不了 | 「微信插件」那页没勾「允许成员在微信插件中接收和回复聊天消息」 |
 | 成员回了但没推到微信 | 你 10 分钟内在网页上说过话（看 `web_quiet_minutes`）；或者回话离现在超过 `backlog_minutes` |
+| 「微信」卡片显示「回调连续验不过」 | 企业微信后台的 Token / EncodingAESKey 和 `.env` 不一致（多半是后台点了重新获取）：对齐后重启 |
 | 发「@名字」没反应 | 那位成员现在不可用（没有可用的模型渠道），会当成普通话交给最后那位 |

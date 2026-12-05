@@ -759,3 +759,10 @@ class ArcadeDealBody(BaseModel):
 class ArcadeThinkBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     on: bool
+
+
+class WeChatPause(BaseModel):
+    """微信通道卡片的暂停 / 恢复（docs/WECHAT.md）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    paused: bool

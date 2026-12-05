@@ -137,3 +137,37 @@ def test_lan_gate_lets_only_the_callback_through(tmp_path):
         assert outsider.get("/api/wechat", headers=spoof).status_code == 403
         for path in ("/WECHAT/callback", "/wechat/callback/../../api/wechat", "/wechat//callback"):
             assert outsider.get(path, params=echo_params("echo-ok")).status_code in (403, 404)
+
+
+def test_pause_resume_and_callback_failures():
+    svc, fake = service()
+    with TestClient(create_app(svc)) as c:
+        assert c.get("/api/wechat").json()["state"] == "ok"
+        svc.wechat.relay.cursor()
+        st = c.put("/api/wechat", json={"paused": True}).json()
+        assert st["paused"] and st["state"] == "paused"
+        # 暂停：回调照样能验证，但你发的话不交给成员
+        assert c.get(CB, params=echo_params("echo-ok")).text == "echo-ok"
+        params, body = callback(inner_xml("@阿一 在吗", msg_id="4001"))
+        assert c.post(CB, params=params, content=body).status_code == 200
+        time.sleep(0.2)
+        assert c.get("/api/chat", params={"room": "dm:V1"}).json()["messages"] == []
+        assert c.portal.call(svc.wechat_tick) == 0
+        st = c.put("/api/wechat", json={"paused": False}).json()
+        assert not st["paused"] and st["state"] == "ok"
+        assert c.put("/api/wechat", json={"paused": "yes", "x": 1}).status_code == 422
+        # 回调连续验不过：计数、提醒，验过一次就清零
+        bad = dict(echo_params("x"), msg_signature="0" * 40)
+        for _ in range(3):
+            assert c.get(CB, params=bad).status_code == 403
+        st = c.get("/api/wechat").json()
+        assert st["callback_failures"] == 3 and st["callback_warn"] and st["state"] == "error"
+        c.get(CB, params=echo_params("ok"))
+        assert c.get("/api/wechat").json()["callback_failures"] == 0
+
+
+def test_pause_needs_channel_enabled():
+    svc, _ = service(enabled=False)
+    with TestClient(create_app(svc)) as c:
+        assert c.put("/api/wechat", json={"paused": True}).status_code == 400
+        assert c.get("/api/wechat").json()["state"] == "off"

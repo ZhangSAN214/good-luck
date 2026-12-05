@@ -38,6 +38,7 @@ from roundtable.api.bodies import (
     StickerReviewBody,
     ViewReplyBody,
     VoiceBody,
+    WeChatPause,
 )
 from roundtable.api.common import WECHAT_CALLBACK, WECHAT_MAX_BODY, _byte_range, svc
 from roundtable.core.service import CHAT_MEDIA_MAX, ServiceError
@@ -64,6 +65,11 @@ async def member_file(request: Request, path: str) -> Response:
 @router.get("/api/wechat")
 async def wechat_status(request: Request) -> dict[str, Any]:
     return svc(request).wechat_status()
+
+
+@router.put("/api/wechat")
+async def wechat_pause(request: Request, body: WeChatPause) -> dict[str, Any]:
+    return svc(request).wechat_set_paused(body.paused)
 
 
 @router.get(WECHAT_CALLBACK)

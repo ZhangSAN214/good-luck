@@ -959,6 +959,21 @@ def cmd_doctor(args: argparse.Namespace, out: TextIO) -> int:
         backup_enabled=enabled,
         now=now.replace(tzinfo=None),
     )
+    # 微信通道（docs/WECHAT.md）：只看设置填没填
+    if error is None and cfg.roundtable.wechat.enabled:
+        from roundtable.core.wechat.wecom import key_names as wechat_key_names
+
+        w = cfg.roundtable.wechat
+        wnames = wechat_key_names(w)
+        wkeys = KeyRing.from_env(wnames, dotenv_path=PROJECT_ROOT / ".env")
+        found += firstaid.check_wechat(
+            {
+                "enabled": True,
+                "missing_env": [n for n in wnames if not wkeys.has(n)],
+                "agent_id_set": w.agent_id > 0,
+                "to_user_set": bool(w.to_user),
+            }
+        )
     summary = firstaid.summarize(found)
     try:
         rows = numbered(load_changelog())

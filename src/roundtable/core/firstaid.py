@@ -644,6 +644,58 @@ def check_dsh(status: Mapping[str, Any] | None) -> list[Finding]:
     return [Finding("dsh", HANG, OK, "dsh 工作台正常", str(status.get("state") or ""))]
 
 
+def check_wechat(status: Mapping[str, Any] | None) -> list[Finding]:
+    """微信通道（docs/WECHAT.md）是可选的：没开不算问题。
+    只看设置填没填、最近出没出错，不显示 key。"""
+    if not status or not status.get("enabled"):
+        return []
+    missing = list(status.get("missing_env") or [])
+    lack = [*missing]
+    if not status.get("agent_id_set", True):
+        lack.append("wechat.agent_id")
+    if not status.get("to_user_set", True):
+        lack.append("wechat.to_user")
+    if lack:
+        return [
+            Finding(
+                "wechat",
+                START,
+                WARN,
+                "微信通道开了但没设完",
+                f"还缺：{'、'.join(lack)}",
+                "key 填 .env，agent_id 和 to_user 写 config/roundtable.local.yaml，"
+                "然后重启（docs/WECHAT.md）",
+            )
+        ]
+    if status.get("callback_warn"):
+        return [
+            Finding(
+                "wechat",
+                HANG,
+                WARN,
+                "微信回调连续验不过",
+                f"连续 {status.get('callback_failures')} 次签名或解密不对",
+                "企业微信后台的 Token / EncodingAESKey 可能换了：和 .env 对一下，改完重启",
+            )
+        ]
+    if status.get("last_error"):
+        return [
+            Finding(
+                "wechat",
+                HANG,
+                WARN,
+                "微信消息发不出去",
+                str(status["last_error"])[:300],
+                "60020 是「企业可信 IP」没填服务器 IP；其他见 docs/WECHAT.md「出问题」",
+            )
+        ]
+    if status.get("paused"):
+        return [
+            Finding("wechat", HANG, INFO, "微信通道暂停中", "不推、也不收；在「微信」卡片里恢复")
+        ]
+    return [Finding("wechat", HANG, OK, "微信通道正常")]
+
+
 # ---- 体检报告 ----------------------------------------------------------------
 
 _LEVEL_MARK = {OK: "[正常]", INFO: "[提示]", WARN: "[留意]", BAD: "[问题]"}

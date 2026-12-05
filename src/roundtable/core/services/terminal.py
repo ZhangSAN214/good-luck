@@ -202,6 +202,8 @@ class TerminalService:
         found += firstaid.check_calls(*firstaid.recent_call_errors(self.rt.repo.conn, since))
         found += firstaid.check_sandbox(self.rt.sandbox()[1])
         found += firstaid.check_dsh(self.dsh_status() if self.dsh is not None else None)
+        with contextlib.suppress(Exception):  # 微信通道是可选的，查不了就不报
+            found += firstaid.check_wechat(self.wechat_status())
         return found
 
     def firstaid(self) -> dict[str, Any]:
