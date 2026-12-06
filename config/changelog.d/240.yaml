@@ -1,0 +1,10 @@
+date: 2026-12-06
+pr: [240]
+level: patch
+title: 搬到阿里云服务器更顺了
+fixed:
+  - 阿里云服务器装上 Tailscale 后，网页上的「远程连接」和「命令助手」不会再连不上（安装和更新时自动处理）
+  - 从电脑往服务器搬数据的步骤按实测改过：传文件不会再一输密码就断开，解压不会再提示找不到文件
+added:
+  - 服务器上设访问口令只要一条命令（roundtable lan-password，输入不显示、输两遍确认），不用再开隧道
+howto: 已经装好的服务器，运行 bash /opt/roundtable/deploy/server/update.sh 就会带上这些修复。
