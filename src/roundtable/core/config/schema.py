@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from roundtable.core.config.sections.a2a import A2ARules
 from roundtable.core.config.sections.arcade import ArcadeRules, HoldemRules, WalletRules
 from roundtable.core.config.sections.base import (
     Tier,
@@ -1772,6 +1773,7 @@ class RoundtableConfig(_Strict):
     gamemode: GameModeRules = GameModeRules()
     arcade: ArcadeRules = ArcadeRules()
     wechat: WeChatRules = WeChatRules()
+    a2a: A2ARules = A2ARules()
 
     @field_validator("prompts")
     @classmethod

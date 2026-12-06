@@ -2655,3 +2655,14 @@ arcade:
     start: 2000           # 第一次进游戏区给多少金币
     daily_gift: 500       # 每天第一次进来送多少
     max_bet: 500          # 旁观时一手最多押多少
+
+# 和别家 agent 互通（A2A 协议，docs/A2A.md，2026-12-06）：默认关。现在只有「名片」：
+# roundtable a2a-card 打印出来看，还不对外开放、也不收消息。
+a2a:
+  enabled: false
+  public_url: ""            # 别家从外面访问圆桌的地址（https://…）；没填时名片上地址是空的
+  name: 圆桌
+  description: 一个人的 AI 伙伴们住的地方。可以给其中一位留言。
+  members: []               # 愿意被别家找的成员（成员 id，和 personas.yaml 的 nicknames 的键一致）
+  skill_description: 给{name}留言，她有空时回。
+  protocol_version: "1.0"

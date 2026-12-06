@@ -510,6 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
     gptlogin.add_argument(
         "--off", action="store_true", help="关掉 ChatGPT 网页出图（不删登录状态）"
     )
+    sub.add_parser("a2a-card", help="打印和别家 agent 互通用的名片（A2A，docs/A2A.md；只看不发）")
     kit = sub.add_parser(
         "kit-check", help="工作台质检：三种屏宽 × 浅色 / 深色，量出不达标的地方（不调用模型）"
     )
@@ -569,6 +570,8 @@ async def run(
         return cmd_lan_password(args, out)
     if args.command == "chatgpt-login":  # 只开浏览器、改本机开关，不建运行时
         return await cmd_chatgpt_login(args, out)
+    if args.command == "a2a-card":  # 只读配置，不建运行时
+        return cmd_a2a_card(args, out)
     if args.command == "sim":  # 自己建临时数据库，不打开真实数据
         return await cmd_sim(args, out)
     if args.command == "sim-growth":  # 同上
@@ -987,6 +990,26 @@ async def cmd_chatgpt_login(
     print("登录成功，已打开 ChatGPT 网页出图：电脑开着时朋友圈配图先用网页画，", file=out)
     print("画不了（没登录、次数用完、网页改版）时自动改用 GPT Image 2.5。", file=out)
     print("重启圆桌后生效。", file=out)
+    return 0
+
+
+def cmd_a2a_card(args: argparse.Namespace, out: TextIO, *, config: Any = None) -> int:
+    """打印 A2A 名片（docs/A2A.md）。只读配置：不联网、不对外发任何东西。"""
+    from importlib.metadata import PackageNotFoundError, version
+
+    from roundtable.core.a2a.card import build_card, problems
+    from roundtable.core.config import load_config
+
+    cfg = config or load_config()
+    try:
+        release = version("roundtable")
+    except PackageNotFoundError:
+        release = "0"
+    nicknames = cfg.personas.nicknames
+    card = build_card(cfg.roundtable.a2a, nicknames, release)
+    out.write(json.dumps(card, ensure_ascii=False, indent=2) + "\n")
+    for line in problems(cfg.roundtable.a2a, nicknames):
+        out.write(f"# 还差：{line}\n")
     return 0
 
 
