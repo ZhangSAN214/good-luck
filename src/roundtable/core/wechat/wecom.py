@@ -13,7 +13,6 @@ from __future__ import annotations
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -21,6 +20,7 @@ import httpx
 from roundtable.core.config.sections.chat import WeChatRules
 from roundtable.core.providers.secrets import KeyRing, Secret, redact
 from roundtable.core.wechat import crypto
+from roundtable.core.wechat.transport import Inbound, TransportError
 
 MAX_BODY = 64 * 1024  # 回调请求体上限（正常一条不到 2 KB）
 TS_WINDOW = 300  # 回调时间戳和服务器时间最多差几秒
@@ -28,18 +28,11 @@ TOKEN_MARGIN = 300  # access_token 提前几秒换
 EXPIRED = {40014, 42001}  # access_token 不对 / 过期
 
 
-class WeComError(RuntimeError):
+class WeComError(TransportError):
     """发不出去、回调不对。文字已脱敏，不含 key。"""
 
 
-@dataclass(frozen=True)
-class Inbound:
-    """解开的一条回调：kind 是企业微信的 MsgType（text / image / voice / event …）。"""
-
-    user: str
-    kind: str
-    text: str
-    msg_id: str
+__all__ = ["Inbound", "WeComApp", "WeComError", "key_names"]
 
 
 def key_names(rules: WeChatRules) -> list[str]:
@@ -54,6 +47,7 @@ class WeComApp:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time,
+        state_file: Any = None,  # 这种接法不存登录状态
     ) -> None:
         self.rules = rules
         self._corp: Secret | None = keys.get(rules.corp_id_env)
@@ -73,12 +67,25 @@ class WeComApp:
         """.env 里还没填的变量名（只有名字）。"""
         return list(self._missing)
 
+    def needs(self) -> list[str]:
+        """还缺什么（只有名字）：.env 变量、agent_id、to_user。"""
+        lack = list(self._missing)
+        if self.rules.agent_id <= 0:
+            lack.append("wechat.agent_id")
+        if not self.rules.to_user:
+            lack.append("wechat.to_user")
+        return lack
+
+    def is_owner(self, user: str) -> bool:
+        return bool(self.rules.to_user) and user == self.rules.to_user
+
     def can_receive(self) -> bool:
         return self._corp is not None and self._token is not None and self._aes is not None
 
     def can_send(self) -> bool:
         r = self.rules
-        return self._corp is not None and self._secret is not None and r.agent_id > 0
+        ready = self._corp is not None and self._secret is not None
+        return ready and r.agent_id > 0 and bool(r.to_user)
 
     def _secrets(self) -> list[str]:
         return [s.reveal() for s in (self._corp, self._secret, self._token, self._aes) if s]
@@ -125,7 +132,7 @@ class WeComApp:
     async def send_text(self, text: str) -> None:
         """发一条文字给 to_user。调用方负责切成不超过 max_chars 的段。"""
         r = self.rules
-        if not self.can_send() or not r.to_user:
+        if not self.can_send():
             raise WeComError("还不能发：企业 ID、应用 Secret、agent_id 或 to_user 没设")
         body = {
             "touser": r.to_user,

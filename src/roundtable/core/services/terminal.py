@@ -312,6 +312,7 @@ class TerminalService:
                 self._backup_task,
                 self._butler_task,
                 self._wechat_task,
+                self._wechat_pull_task,
                 self._weekly_task,
                 self._weekly_force,
             )

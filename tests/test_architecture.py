@@ -26,6 +26,8 @@ REVEAL_ALLOWED = {
     "src/roundtable/core/supercomputer/credit.py",
     # 微信通道：企业微信换 access_token、验回调签名和解密（docs/WECHAT.md，2026-12-05 用户定）
     "src/roundtable/core/wechat/wecom.py",
+    # 微信官方 ClawBot（iLink）：扫码拿到的 bot_token 只在组装请求头、比对登录状态时取原值
+    "src/roundtable/core/wechat/ilink.py",
 }
 
 SECRET_PATTERNS = [

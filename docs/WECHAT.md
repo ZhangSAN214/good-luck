@@ -19,6 +19,7 @@
 - 微信通道是「不推送」「记录只存本地」两条原则的例外（CHAT.md、CLAUDE.md §5.1 已注明）：默认关，你自己打开；
   记录仍只存本地，经过腾讯的只有推到微信的那几句和你在微信里回的话。
 - 官方 ClawBot 插件你的微信还没灰度到，先走企业微信；以后到了再换。
+- 2026-12-06：趁额度有余把 ClawBot 接法先写好（wechat-3），PR 只开不合，等你的微信灰度到了实测再合。
 - 颗粒度按圆桌惯例拆阶段（和 ChatGPT、Grok 小组讨论后定）：wechat-1 通道本身，wechat-2 网页开关与自检。
   暂停时回调验证照常通过、收到的话不交给成员；网页上不填密钥。
 
@@ -29,9 +30,9 @@
 
 | 方式 | 现在能不能用 | 说明 |
 |---|---|---|
-| 微信官方 ClawBot 插件 | ❌ 你的微信还没灰度到 | 个人微信原生，以后到了就在 `core/wechat/bridge.py` 的 `TRANSPORTS` 加一种，配置改 `transport` |
+| **微信官方 ClawBot 插件**（`transport: clawbot`） | ⏳ 代码已接好，等你的微信灰度到 | 个人微信里正常的一对一聊天窗口；扫码登录，服务器自己去拉消息，**不用公网回调、不用开 8000 端口**。见下面「换成官方 ClawBot」 |
 | 企业微信「智能机器人」 | ❌ | 企业微信的「微信插件」不支持智能机器人，个人微信里看不到它的消息 |
-| **企业微信自建应用 + 微信插件**（现在用的） | ✅ | 免费、不用认证；消息出现在你微信的「企业微信」会话里，能直接回 |
+| **企业微信自建应用 + 微信插件**（`transport: wecom_app`，默认） | ✅ | 免费、不用认证；消息出现在你微信的「企业微信」会话里，能直接回 |
 
 自建应用要一个**公网能访问的回调地址**（你在微信里回的话由企业微信转过来）。不需要域名、不需要备案：
 用服务器 IP 填 `http://IP:8000/wechat/callback` 就能通过验证，通过后才能设「企业可信 IP」，设了才能发消息。
@@ -100,12 +101,50 @@ systemctl restart roundtable
 缺哪些 `.env` 变量和设置项（只显示名字）、最近一次推送和收到的时间、最近出错，还能**暂停 / 恢复**（立刻生效，不用重启）。
 `roundtable doctor` 和网页「出问题点这里」也会查微信通道（没开就不查）。
 
+## 换成官方 ClawBot（你的微信里出现 ClawBot 之后，约 5 分钟）
+
+先看手机：微信 →「我」→「设置」→「插件」里有 **ClawBot** 才行（腾讯在逐步放量；iPhone 微信 8.0.70 以上，
+没有就更新微信、从后台划掉重开再看）。
+
+1. 服务器上改 `/opt/roundtable/config/roundtable.local.yaml`：
+
+   ```yaml
+   wechat:
+     enabled: true
+     transport: clawbot
+   ```
+
+   `systemctl restart roundtable`。（企业微信那几项 `agent_id`、`to_user` 和 `.env` 里的 `WECOM_*` 留着不碍事，想换回去改回 `wecom_app` 就行。）
+2. 扫码登录（从电脑 SSH 进服务器，root）：
+
+   ```bash
+   sudo -u roundtable /opt/roundtable/.venv/bin/roundtable wechat-login
+   ```
+
+   终端里出一个二维码（扫不了就用手机浏览器打开它下面那行网址），用微信扫、在手机上点确认。显示「登录好了」即可；
+   正在跑的圆桌几秒内自动接上，不用重启。圆桌不经手你的微信账号密码。
+3. **在微信里给 ClawBot 发一句话**（比如「在吗」）。腾讯的规矩：bot 发消息必须带一个「会话令牌」，这个令牌只有你先发消息才会给。
+   之后成员主动找你用的是最近一次的令牌。
+4. 用了企业微信回调的话，现在可以把 8000 端口关回去：`ufw delete allow 8000/tcp`，阿里云防火墙里也删掉那条。
+
+和企业微信接法的区别：
+
+- 用法一样（名字开头、「@名字」换人、多人时先问、网页上刚聊过不推、暂停 / 恢复、只推名字模式）。
+- **主动消息靠你最近一次发话拿到的令牌**。腾讯没公开它多久过期；成员主动找你发不出去时，「微信」卡片会显示出错，
+  你在微信里随便说一句就恢复了。（实测清楚有效期之前，这是最大的不确定。）
+- 登录状态存在服务器的 `data/wechat_ilink.json`（权限 600，不进数据库、不进搬家包）。登录过期（接口返回 -14）时
+  卡片显示「登录过期了」，重新运行第 2 步。退出登录：`roundtable wechat-login --logout`。
+- 接口地址和版本号（`ilink_base`、`ilink_channel_version`、`ilink_client_version`）是腾讯客户端的值，
+  腾讯升级后连不上了就改这几项。协议来自官方 openclaw-weixin 插件和社区整理的文档，不是腾讯的正式开放文档，
+  **还没连真实微信测过**（2026-12-06 写好时你的微信没有灰度到）。
+
 ## 设置项（`roundtable.yaml` 的 `wechat`，本机改写在 `roundtable.local.yaml`）
 
 | 项 | 默认 | 说明 |
 |---|---|---|
 | `enabled` | false | 总开关 |
-| `agent_id` / `to_user` | 0 / 空 | 应用的 AgentId、你的账号；没填时不发 |
+| `transport` | wecom_app | 接法：`wecom_app` 企业微信，`clawbot` 微信官方 ClawBot |
+| `agent_id` / `to_user` | 0 / 空 | （企业微信）应用的 AgentId、你的账号；没填时不发 |
 | `poll_seconds` | 5 | 多久看一次有没有要推的 |
 | `web_quiet_minutes` | 10 | 你这么久以内在网页上说过话，网页上的回话就不推 |
 | `backlog_minutes` | 30 | 只推这么久以内的消息 |
@@ -131,7 +170,10 @@ systemctl restart roundtable
 | `core/wechat/crypto.py` | 企业微信回调的签名与 AES 加解密（官方 WXBizMsgCrypt 算法），纯函数 |
 | `core/wechat/wecom.py` | 企业微信自建应用：换 access_token（缓存、过期换新）、发应用消息、验回调 URL、解回调；只有它取 key 原值 |
 | `core/wechat/relay.py` | 推哪些私聊消息（网页刚聊过不推、只推半小时内、名字开头、切段、只推名字模式）、微信里的话交给谁（@ 换人、多人时先问）；状态在 `app_settings` 的 `wechat:cursor` / `wechat:state` |
-| `core/wechat/bridge.py` | 总开关：后台一轮推送、回调只认你本人、去重、非文字回提示；`TRANSPORTS` 登记接法（以后加 ClawBot） |
+| `core/wechat/transport.py` | 接法共用的：`Inbound`、`TransportError`、`NotReady` |
+| `core/wechat/ilink.py` | 官方 ClawBot（iLink）：`ClawBot` 长轮询收（`getupdates`）、带 context_token 发（`sendmessage`）、-14 登录过期；`IlinkStore` 登录状态文件；`IlinkApi` 请求头和调用 |
+| `core/wechat/login.py`、`roundtable wechat-login` | 扫码登录状态机（等扫码、已扫、验证码、换节点、过期换码） |
+| `core/wechat/bridge.py` | 总开关：后台一轮推送、只认你本人、去重、非文字回提示；`TRANSPORTS` 登记接法（看有没有 `parse` / `poll`，不按名字分支） |
 | `core/service.py` 的 `wechat_*`、`services/chat.py` 的 `chat_post(via=)` | 后台循环、回调交给成员（私聊消息 meta 记 `via: wechat`） |
 | `api/routes/chat.py`、`api/common.py` 的 `LanGate` | `/wechat/callback`（公网唯一放行的路径）、`/api/wechat` 状态 |
 | `config/sections/chat.py` 的 `WeChatRules` | 设置项 |
@@ -145,7 +187,7 @@ systemctl restart roundtable
 - 要对公网开 8000 端口给回调用（应用内只放行一个路径并验签名）。没有专门的限流；想再加一层，可以让 ufw 只放行企业微信的回调 IP 段（企业微信「获取回调 IP」接口给的列表，会变）。
 - 改 `enabled`、`agent_id`、`to_user` 要重启服务；Token / EncodingAESKey 在后台换了，`.env` 要跟着改并重启，否则回调一直验不过。
 - 推送失败连续 `max_failures` 次就跳过那条（不补发）；服务停机期间的消息超过 `backlog_minutes` 也不补。
-- 官方 ClawBot 还没接。
+- 官方 ClawBot 接法写好了但没连真实微信测过；主动消息依赖的会话令牌有效期未知；只收发文字（图片、语音、文件、「正在输入」都没做）。
 
 ## 出问题
 

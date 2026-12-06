@@ -2511,7 +2511,7 @@ backup:
 # config/roundtable.local.yaml 的 wechat 下（不进 git）。你刚在网页上聊过就不往微信推，免得重复。
 wechat:
   enabled: false
-  transport: wecom_app
+  transport: wecom_app      # wecom_app 企业微信；clawbot 微信官方 ClawBot（扫码登录 roundtable wechat-login）
   agent_id: 0               # 自建应用的 AgentId
   to_user: ""               # 你在企业微信里的账号（只发给你、只收你发的）
   poll_seconds: 5           # 多久看一次有没有要推的
