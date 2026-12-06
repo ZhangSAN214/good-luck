@@ -1,0 +1,8 @@
+date: 2026-12-06
+pr: [241]
+level: minor
+title: 微信通道可以走官方 ClawBot 了（等你的微信灰度到）
+added:
+  - 微信通道多了一种接法：微信官方 ClawBot。成员就在你个人微信里一个正常的聊天窗口找你，不用企业微信，服务器也不用对公网开端口
+  - 扫码登录只要一条命令（roundtable wechat-login），圆桌不经手你的微信账号密码
+howto: 手机微信「我 → 设置 → 插件」里出现 ClawBot 之后，按 docs/WECHAT.md 的「换成官方 ClawBot」做，约 5 分钟。这一版还没连真实微信测过，默认仍走企业微信。
