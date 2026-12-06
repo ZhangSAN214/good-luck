@@ -495,6 +495,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--report", action="store_true", help="输出可以整段转交的体检报告（不含聊天内容和 key）"
     )
     doctor.add_argument("-o", "--output", help="把体检报告存到这个文件（UTF-8）")
+    lanpw = sub.add_parser(
+        "lan-password",
+        help="设 / 改访问口令（在跑圆桌的这台机器上用，隐藏输入；服务器上不用开 SSH 隧道）",
+    )
+    lanpw.add_argument("--port", type=int, default=8000, help="圆桌的端口（默认 8000）")
     gptlogin = sub.add_parser(
         "chatgpt-login",
         help="朋友圈配图用 ChatGPT 网页：弹出浏览器，你自己登录一次（圆桌不经手账号密码）",
@@ -560,6 +565,8 @@ async def run(
         return await asyncio.to_thread(cmd_kit_check, args, out)
     if args.command == "doctor":  # 圆桌起不来时也要能用：不建运行时、不迁移数据库
         return cmd_doctor(args, out)
+    if args.command == "lan-password":  # 只发给本机正在跑的圆桌，不建运行时
+        return cmd_lan_password(args, out)
     if args.command == "chatgpt-login":  # 只开浏览器、改本机开关，不建运行时
         return await cmd_chatgpt_login(args, out)
     if args.command == "sim":  # 自己建临时数据库，不打开真实数据
@@ -876,6 +883,63 @@ def cmd_backup(
         kind = "每天" if f.kind == "daily" else f"存档点·{f.label}"
         print(f"  {f.name}  {kind}  {f.size / 1048576:.1f} MB", file=out)
     return 0
+
+
+def cmd_lan_password(
+    args: argparse.Namespace,
+    out: TextIO,
+    *,
+    ask: Callable[[str], str] | None = None,
+    post: Callable[[str, dict[str, str]], tuple[int, dict[str, Any]]] | None = None,
+) -> int:
+    """设访问口令（docs/LAN.md、docs/SERVER.md）：口令只能在「本机」设，这个命令从本机发给正在跑的
+    圆桌，所以在服务器终端里直接用就行。输入不显示、输两遍确认；口令不进命令记录、不打印。"""
+    import getpass
+
+    from roundtable.core.lan import MAX_PASSWORD, MIN_PASSWORD
+
+    ask = ask or getpass.getpass
+    post = post or _post_local
+    first = ask("新的访问口令（输入时不显示）：")
+    if not MIN_PASSWORD <= len(first) <= MAX_PASSWORD:
+        print(f"口令长度要在 {MIN_PASSWORD}～{MAX_PASSWORD} 个字符之间，没有改。", file=out)
+        return 2
+    if ask("再输一遍：") != first:
+        print("两次不一样，没有改。", file=out)
+        return 2
+    url = f"http://127.0.0.1:{args.port}/api/lan/password"
+    try:
+        status, data = post(url, {"password": first})
+    except OSError:
+        print(
+            f"连不上本机的圆桌（127.0.0.1:{args.port}）：先确认它在运行"
+            "（服务器上 systemctl status roundtable），再试一次。",
+            file=out,
+        )
+        return 1
+    if status == 200 and data.get("ok"):
+        print("访问口令设好了；已登录的设备要重新登录。", file=out)
+        return 0
+    print(f"没有设成：{data.get('detail') or status}", file=out)
+    return 1
+
+
+def _post_local(url: str, body: dict[str, str]) -> tuple[int, dict[str, Any]]:
+    import json
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(
+        url, json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 - 只连本机
+            return resp.status, json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read() or b"{}")
+        except ValueError:
+            return exc.code, {}
 
 
 async def cmd_chatgpt_login(

@@ -7,6 +7,14 @@ set +e
 sudo -u roundtable bash -c "cd '$APP' && .venv/bin/python scripts/safe_update.py update --extras media --ff-only"
 code=$?
 set -e
+# 阿里云：随更新把 aliyun-route.service 装上或换成新版（命令助手 / Workbench 不被 Tailscale 挡住）
+if [ "$code" -eq 0 ] && grep -qi alibaba /sys/class/dmi/id/sys_vendor 2>/dev/null \
+  && ! cmp -s "$APP/deploy/server/aliyun-route.service" /etc/systemd/system/aliyun-route.service; then
+  install -m 644 "$APP/deploy/server/aliyun-route.service" /etc/systemd/system/aliyun-route.service
+  systemctl daemon-reload
+  systemctl enable aliyun-route >/dev/null
+  systemctl restart aliyun-route
+fi
 case $code in
   0) systemctl restart roundtable && echo "已更新并重启" ;;
   2) echo "新版本没通过冒烟测试，已退回旧版本，服务没动" ;;

@@ -1,0 +1,19 @@
+# 阿里云 + Tailscale（docs/SERVER.md「阿里云：命令助手 / Workbench 连不上」）：
+# 阿里云自己的内部服务（元数据 100.100.100.200、内网 DNS 100.100.2.136、命令助手、Workbench 免密登录）
+# 都在 100.100.0.0/16，而 Tailscale 把整个 100.64.0.0/10 收进自己的网卡，装上后这些服务全断。
+# 这条规则让发往 100.100.0.0/16 的流量照旧走阿里云的网卡（优先级 2500，排在 Tailscale 的规则前面）。
+# install.sh 只在阿里云的机器上装它。
+[Unit]
+Description=Keep Aliyun internal services (100.100.0.0/16) off Tailscale
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/sbin/ip rule del to 100.100.0.0/16 lookup main priority 2500
+ExecStart=/usr/sbin/ip rule add to 100.100.0.0/16 lookup main priority 2500
+ExecStop=-/usr/sbin/ip rule del to 100.100.0.0/16 lookup main priority 2500
+
+[Install]
+WantedBy=multi-user.target

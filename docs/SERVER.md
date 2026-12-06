@@ -28,7 +28,9 @@
 
 ### 1. 打开服务器终端（约 2 分钟）
 
-阿里云控制台 → 轻量应用服务器 → 你的服务器 →「远程连接」→ 用 Workbench 登录（root）。
+阿里云控制台 → 轻量应用服务器 → 你的服务器 →「远程连接」→ Workbench 一键登录。
+新版 Workbench 默认用 `admin` 登录（提示符结尾是 `$`）：先输 `sudo -i` 变成 root（结尾变成 `#`）再往下做。
+网页终端里粘贴用右键或 Ctrl+Shift+V；往外复制常常不行，要看的结果直接截图就好。
 **任何密码、key 只在这个终端或你自己电脑上输入，不要发到聊天里。**
 
 ### 2. 一键安装（约 10～15 分钟，自动运行）
@@ -40,48 +42,51 @@ curl -fsSL https://raw.githubusercontent.com/ZhangSAN214/good-luck/ccr-86975127-
 它会：装系统软件 → 加 4 GB 交换空间 → 建专用用户 `roundtable` → 下载代码到 `/opt/roundtable` → 装依赖和沙箱 →
 装 Tailscale → 防火墙只放行 SSH 和 Tailscale → 装成开机自启的服务。可以重复运行。
 
-### 3. 连上 Tailscale、填 key（约 5 分钟）
+### 3. 连上 Tailscale（约 5 分钟）
 
 ```bash
-tailscale up                       # 打印一个网址：在电脑浏览器打开，登录和电脑同一个 Tailscale 账号
-tailscale ip -4                    # 记下服务器的 100.x.y.z 地址
-nano /opt/roundtable/.env          # 填 key：Ctrl+O 回车保存，Ctrl+X 退出
-systemctl restart roundtable
+tailscale up --accept-dns=false    # 打印一个网址：在电脑浏览器打开，登录你自己的 Tailscale 账号
+tailscale ip -4                    # 记下服务器的 100.x.y.z 地址（网页 login.tailscale.com/admin/machines 也看得到、能复制）
 ```
+
+`--accept-dns=false`：服务器继续用云厂商自己的 DNS，不用 Tailscale 的（服务器用不到 MagicDNS，阿里云上还会出问题，见下面「阿里云」）。
+建议在 Tailscale 网页的机器列表里，服务器那行「…」→「Disable key expiry」，不然大约半年后要重新登录。
 
 电脑和手机还没装 Tailscale 的，先按 [LAN.md](LAN.md)「离开家里 Wi-Fi 也想用：Tailscale」装好、登录同一个账号。
-
-### 4. 设访问口令（约 3 分钟）
-
-设口令只能在「本机」做。在**电脑**的 PowerShell 里开一条 SSH 隧道（把地址换成第 3 步的 `100.x.y.z`；
-第一次要用阿里云控制台「重置密码」给 root 设个密码，在这里输入）：
+之后**从电脑 SSH 进服务器**最省事（走 Tailscale，不受网页终端限制，PowerShell 里右键就是粘贴）：
 
 ```powershell
-ssh -L 8001:127.0.0.1:8000 root@100.x.y.z
+ssh root@100.x.y.z     # 第一次用阿里云控制台「设置密码」给 root 设个密码（会重启一次）
 ```
 
-保持这个窗口开着，电脑浏览器打开 `http://127.0.0.1:8001`（这时服务器把你当本机），顶部点「平板」设口令。
-设好后关掉隧道窗口。以后电脑、手机、平板都打开 `http://100.x.y.z:8000`，输口令或扫「平板」面板里的二维码登录。
+### 4. 设访问口令（约 1 分钟）
 
-### 5. 搬数据（约 5～15 分钟，看数据多少）
+在服务器终端（网页终端或上面的 SSH 都行，root）里：
 
-1. 电脑上先**关掉圆桌**（stop.bat），在 `E:\good-luck` 里运行：
+```bash
+sudo -u roundtable /opt/roundtable/.venv/bin/roundtable lan-password
+```
 
-   ```powershell
-   .venv\Scripts\python scripts\pack_server_data.py
-   scp data\_cloud\server_pack.zip root@100.x.y.z:/root/
-   ```
+输两遍口令（6 个字符以上，**输入时不显示**；建议只用字母和数字，手机上好输）。口令只能在「本机」设，这个命令就是从服务器本机发给圆桌的，不用开 SSH 隧道。
+以后电脑、手机、平板都打开 `http://100.x.y.z:8000`，输口令或扫「平板」面板里的二维码登录。
 
-   包里有数据库快照、头像立绘、表情包、聊天图片、成长备份等；不带浏览器登录状态、局域网口令、截图、日志、缓存和旧备份，也不含 `.env`。
-2. 服务器上：
+### 5. 搬数据和 key（约 5～15 分钟，看数据多少）
 
-   ```bash
-   systemctl stop roundtable
-   cd /opt/roundtable && sudo -u roundtable unzip -o /root/server_pack.zip && rm /root/server_pack.zip
-   systemctl start roundtable
-   ```
+电脑上先**关掉圆桌**（stop.bat），在 `E:\good-luck` 的 PowerShell 里**一行一行**运行（每行都会问一次服务器密码）：
 
-3. 打开 `http://100.x.y.z:8000` 看历史会话、成员和朋友圈都在。之后电脑上**不要再用 start.bat 开圆桌**（会写到电脑的旧库）。
+```powershell
+.venv\Scripts\python scripts\pack_server_data.py
+scp -O data\_cloud\server_pack.zip .env root@100.x.y.z:/root/
+ssh root@100.x.y.z "systemctl stop roundtable && mv /root/server_pack.zip /tmp/ && chown roundtable:roundtable /tmp/server_pack.zip && cd /opt/roundtable && sudo -u roundtable unzip -oq /tmp/server_pack.zip && install -o roundtable -g roundtable -m 600 /root/.env /opt/roundtable/.env && rm -f /tmp/server_pack.zip /root/.env && systemctl start roundtable && systemctl is-active roundtable"
+```
+
+1. 打包：数据库快照、头像立绘、表情包、聊天图片、成长备份等（几个月下来 1～2 GB 很正常）；不带浏览器登录状态、局域网口令、截图、日志、缓存和旧备份。
+2. 传包和 `.env`（电脑上的 key 原样带过去，不经过任何聊天）。**`-O` 不能省**：Windows 自带的 scp 默认走 SFTP，很多云服务器没开，会一输完密码就 `Connection closed`。
+3. 服务器上解包、放好 `.env`（权限 600）、删临时文件、重启；最后打印 `active` 就好了。先挪到 `/tmp` 是因为 `roundtable` 用户进不了 `/root`。
+
+只想搬数据、key 在服务器上自己填的话：第 2 行去掉 ` .env`，第 3 行去掉 `install … .env &&` 和 `/root/.env`，然后 `nano /opt/roundtable/.env` 填 key（Ctrl+O 回车保存，Ctrl+X 退出），`systemctl restart roundtable`。
+
+打开 `http://100.x.y.z:8000` 看历史会话、成员和朋友圈都在。之后电脑上**不要再用 start.bat 开圆桌**（会写到电脑的旧库）。
 
 ## 日常
 
@@ -92,6 +97,23 @@ ssh -L 8001:127.0.0.1:8000 root@100.x.y.z
 | 重启 | `systemctl restart roundtable` |
 | 整库备份 | `sudo -u roundtable /opt/roundtable/.venv/bin/roundtable backup now`（见 [BACKUP.md](BACKUP.md)） |
 | 看内存 | `free -h` |
+
+## 阿里云：命令助手 / Workbench 连不上（2026-12-05 实测）
+
+阿里云自己的内部服务（元数据、内网 DNS、命令助手、Workbench 免密登录）都在 `100.100.0.0/16`，而 Tailscale 把整个 `100.64.0.0/10` 收进自己的网卡。
+不处理的话，`tailscale up` 之后命令助手报「The aliyun service network is blocked」，Workbench 一键登录报「登录失败 unknown error」。
+
+`install.sh` 和 `update.sh` 在阿里云机器上会自动装 `deploy/server/aliyun-route.service`（让 `100.100.x.x` 照旧走阿里云的网卡）。
+已经装好、还在断的，从电脑 SSH 进去（见第 3 步）运行：
+
+```bash
+tailscale set --accept-dns=false
+install -m 644 /opt/roundtable/deploy/server/aliyun-route.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now aliyun-route
+ip route get 100.100.100.200      # 看到 dev eth0（不是 tailscale0）就好了
+```
+
+注意：你 Tailscale 里别的设备如果恰好分到 `100.100.x.x` 的地址，服务器就连不到它（几率很小；真碰上了在 Tailscale 网页里给那台设备改个地址）。
 
 ## 安全
 

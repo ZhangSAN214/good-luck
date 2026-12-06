@@ -54,6 +54,14 @@ chmod 600 "$APP/.env"
 
 say "6/7 装 Tailscale（只有你账号里的设备能连圆桌）"
 command -v tailscale >/dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | sh
+# 阿里云的内部服务在 100.100.0.0/16，和 Tailscale 的地址段撞了：不处理的话命令助手、Workbench
+# 免密登录、内网 DNS 全断（2026-12-05 实测）。只在阿里云的机器上加一条路由规则。
+if grep -qi alibaba /sys/class/dmi/id/sys_vendor 2>/dev/null; then
+  install -m 644 "$APP/deploy/server/aliyun-route.service" /etc/systemd/system/aliyun-route.service
+  systemctl daemon-reload
+  systemctl enable --now aliyun-route >/dev/null
+  echo "阿里云：已让 100.100.x.x 的内部服务不走 Tailscale（aliyun-route.service）"
+fi
 
 say "7/7 防火墙：只放行 SSH 和 Tailscale，8000 端口不对公网开放"
 ufw allow OpenSSH >/dev/null
@@ -70,7 +78,7 @@ systemctl --no-pager --lines=5 status roundtable || true
 cat <<MSG
 
 装好了。接下来（见 docs/SERVER.md）：
-  1. tailscale up            # 打印一个网址，用电脑浏览器打开、登录你自己的 Tailscale 账号
-  2. nano $APP/.env          # 填 key，Ctrl+O 保存、Ctrl+X 退出；然后 systemctl restart roundtable
-  3. 在电脑上用 SSH 隧道打开圆桌、设访问口令（文档第 4 步）
+  1. tailscale up --accept-dns=false   # 打印一个网址，用电脑浏览器打开、登录你自己的 Tailscale 账号
+  2. sudo -u roundtable $APP/.venv/bin/roundtable lan-password   # 设访问口令（输入不显示，输两遍）
+  3. key 和数据从电脑一次搬过来（文档第 5 步）；或者 nano $APP/.env 自己填，然后 systemctl restart roundtable
 MSG
