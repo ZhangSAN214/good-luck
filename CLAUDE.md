@@ -107,6 +107,7 @@ roundtable sim-growth --days 180       # 半年快进：只推进成长，看会
 roundtable kit-check 页面.html -o 目录  # 工作台质检：三种屏宽 × 浅 / 深色，报错、溢出、对比度等（docs/KIT.md）
 roundtable backup [now|checkpoint 标签|restore 文件名]   # 整库备份：看列表 / 马上备份 / 存档点 / 恢复（docs/BACKUP.md）
 roundtable doctor [--report]          # 出问题点这里：只读自检 + 体检报告（服务起不来也能用，docs/FIRSTAID.md）
+roundtable lan-password                # 设 / 改访问口令（在跑圆桌的机器上用，输入不显示；服务器上不用开隧道，docs/SERVER.md）
 python scripts/safe_update.py update|undo   # 安全更新：先存档点、白名单、冒烟测试不过就退回（start.bat 自动调用，docs/SAFE_UPDATE.md）
 python scripts/install_check.py      # 装后核对：逐项核对是否真的装好（启动脚本自动调用）
 roundtable show <id> --costs        # 每步预估与实际花费、每次调用的 token

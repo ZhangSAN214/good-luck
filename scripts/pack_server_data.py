@@ -115,7 +115,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     out = args.out or data / "_cloud" / "server_pack.zip"
     count, size = pack(data, out)
     print(f"已打包 {count} 个文件，{size / 1024 / 1024:.1f} MB → {out}")
-    print("下一步见 docs/SERVER.md 第 5 步：用 scp 传到服务器再解压。")
+    print("下一步见 docs/SERVER.md 第 5 步：scp -O 传到服务器（-O 不能省），再在服务器上解压。")
     return 0
 
 
