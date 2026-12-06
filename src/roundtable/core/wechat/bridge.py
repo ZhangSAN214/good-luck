@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -134,6 +134,14 @@ class WeChatBridge:
             self.last_error = None
             sent += 1
         return sent
+
+    def interval(self) -> float:
+        """隔多久看一次有没有要推的：你刚在微信里说过话时看得勤（成员一回就推），平时慢。"""
+        if self.last_received:
+            quiet = self.now() - datetime.fromisoformat(self.last_received)
+            if quiet <= timedelta(minutes=self.rules.hot_minutes):
+                return self.rules.hot_seconds
+        return self.rules.poll_seconds
 
     async def say(self, text: str) -> None:
         """直接回你一句（帮助、提示）。发不出去只记下错误。"""

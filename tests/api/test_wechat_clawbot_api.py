@@ -117,3 +117,17 @@ def test_not_logged_in_is_setup_not_error(tmp_path):
         else:  # pragma: no cover
             raise AssertionError("没登录应该是 NotReady")
         assert c.portal.call(svc.wechat_tick) == 0 and fake.calls == []
+
+
+def test_pushes_faster_right_after_you_spoke(tmp_path):
+    """实测反馈（2026-12-06）：你刚在微信里说过话时看得勤，成员一回就推；平时还是慢的。"""
+    from datetime import timedelta
+
+    svc, _ = service(tmp_path)
+    bridge, rules = svc.wechat, svc.rt.config.roundtable.wechat
+    assert bridge.interval() == rules.poll_seconds
+    bridge.last_received = bridge.now().isoformat(timespec="seconds")
+    assert bridge.interval() == rules.hot_seconds < rules.poll_seconds
+    long_ago = bridge.now() - timedelta(minutes=rules.hot_minutes + 1)
+    bridge.last_received = long_ago.isoformat(timespec="seconds")
+    assert bridge.interval() == rules.poll_seconds

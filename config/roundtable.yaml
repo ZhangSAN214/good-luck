@@ -2515,6 +2515,8 @@ wechat:
   agent_id: 0               # 自建应用的 AgentId
   to_user: ""               # 你在企业微信里的账号（只发给你、只收你发的）
   poll_seconds: 5           # 多久看一次有没有要推的
+  hot_seconds: 1            # 你刚在微信里说过话（hot_minutes 分钟内）时多久看一次：成员一回就推
+  hot_minutes: 5
   web_quiet_minutes: 10     # 你 10 分钟内在网页上说过话，就不往微信推
   backlog_minutes: 30       # 只推半小时以内的（停机再开不刷屏）
   max_chars: 600            # 一条微信最多 600 字，长的切开

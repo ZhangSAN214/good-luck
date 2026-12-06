@@ -8,6 +8,8 @@
 
 收：开头写「@名字」就交给那位并记住；否则交给最后一位推过来的；都没有时请你先选一位。
 你上次回话之后有两位以上推过来、这句又没写 @ 时，先问回给谁，不猜（不调模型）。
+问「给谁」时列出带编号的名字，那句话先留着：你回一个数字或名字（不用 @，打错一两个字母也认），
+留着的那句就直接交过去，不用重打。
 
 状态存在 ``app_settings``：``wechat:cursor``（推到哪条了）、``wechat:state``（最后是谁、你上次回话后
 推过来的有谁、失败次数、收过的消息编号）。同一进程里收发都在事件循环里同步读写，不会两条回调
@@ -16,6 +18,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -56,6 +59,12 @@ class _State:
     since: list[str] = field(default_factory=list)  # 你上次回话之后推过来的成员
     fails: dict[str, int] = field(default_factory=dict)
     seen: list[str] = field(default_factory=list)
+    pending: str = ""  # 问「给谁」时留着的那句
+    pending_at: str | None = None
+    choices: list[str] = field(default_factory=list)  # 问的时候列出的成员（编号对应）
+
+
+_SEPS = " ：:，,　"
 
 
 def _at(value: str | None) -> datetime | None:
@@ -105,6 +114,9 @@ class Relay:
             since=[str(x) for x in data.get("since") or []],
             fails={str(k): int(v) for k, v in (data.get("fails") or {}).items()},
             seen=[str(x) for x in data.get("seen") or []],
+            pending=str(data.get("pending") or ""),
+            pending_at=data.get("pending_at"),
+            choices=[str(x) for x in data.get("choices") or []],
         )
 
     def _save(self, state: _State) -> None:
@@ -113,6 +125,9 @@ class Relay:
             "since": state.since,
             "fails": state.fails,
             "seen": state.seen[-SEEN_MAX:],
+            "pending": state.pending,
+            "pending_at": state.pending_at,
+            "choices": state.choices,
         }
         self.repo.set_setting(STATE_KEY, json.dumps(data, ensure_ascii=False))
 
@@ -231,6 +246,63 @@ class Relay:
     def _roster(self) -> str:
         return "、".join(m.name for m in self.members() if m.available)
 
+    @staticmethod
+    def _numbered(members: Sequence[ChatMember]) -> str:
+        return "、".join(f"{i} {m.name}" for i, m in enumerate(members, start=1))
+
+    def _match(self, body: str, online: Sequence[ChatMember]) -> tuple[ChatMember, str] | None:
+        """body 开头是不是某位的名字（或 id）：先一字不差（不分大小写），再容许打错一两个字母。"""
+        keys = sorted(
+            ((key, m) for m in online for key in {m.name, m.id} if key),
+            key=lambda pair: -len(pair[0]),
+        )
+        folded = body.casefold()
+        for key, member in keys:
+            if folded.startswith(key.casefold()):
+                return member, body[len(key) :].lstrip(_SEPS)
+        token = body
+        for i, ch in enumerate(body):
+            if ch in _SEPS or ch.isspace():
+                token = body[:i]
+                break
+        if len(token) < 3 or self.rules.fuzzy_cutoff >= 1:
+            return None
+        table = {key.casefold(): m for key, m in keys}
+        close = difflib.get_close_matches(
+            token.casefold(), list(table), n=1, cutoff=self.rules.fuzzy_cutoff
+        )
+        if not close:
+            return None
+        return table[close[0]], body[len(token) :].lstrip(_SEPS)
+
+    def _pending(self, state: _State) -> str:
+        """问「给谁」时留着的那句（过了 pending_minutes 就不算了）。"""
+        at = _at(state.pending_at)
+        if not state.pending or at is None:
+            return ""
+        if self.now() - at > timedelta(minutes=self.rules.pending_minutes):
+            return ""
+        return state.pending
+
+    def _pick(self, member: ChatMember, rest: str) -> Route:
+        """你点了这位：有话就交过去；没话但刚才留着一句就交那句；都没有只回「现在和她说话」。"""
+        held = self._pending(self._state())
+        self._remember(member.id)
+        if rest:
+            return Route(member.id, rest)
+        said = self.rules.switched_text.format(name=member.name)
+        if held:
+            return Route(member.id, held, said)
+        return Route(None, "", said)
+
+    def _ask(self, text: str, choices: Sequence[ChatMember], reply: str) -> Route:
+        state = self._state()
+        state.pending = text
+        state.pending_at = self.now().isoformat(timespec="seconds")
+        state.choices = [m.id for m in choices]
+        self._save(state)
+        return Route(None, text, reply)
+
     def route(self, text: str) -> Route:
         text = (text or "").strip()
         r = self.rules
@@ -239,35 +311,46 @@ class Relay:
         if text in r.help_words:
             return Route(None, text, f"{r.help_text}{self._roster()}")
         online = [m for m in self.members() if m.available]
+        by_id = {m.id: m for m in online}
+        state = self._state()
+        asked = [by_id[m] for m in state.choices if m in by_id] if self._pending(state) else []
         for prefix in r.mention_prefixes:
             if not text.startswith(prefix):
                 continue
-            body = text[len(prefix) :]
-            keys = sorted(
-                ((key, m) for m in online for key in {m.name, m.id}),
-                key=lambda pair: -len(pair[0]),
+            body = text[len(prefix) :].lstrip()
+            found = self._match(body, online)
+            if found:
+                return self._pick(*found)
+            name = body.split()[0] if body.split() else body
+            return self._ask(
+                state.pending if asked else "",
+                online,
+                r.unknown_text.format(name=name) + self._numbered(online),
             )
-            for key, member in keys:
-                if key and body.casefold().startswith(key.casefold()):
-                    rest = body[len(key) :].lstrip(" ：:，,")
-                    self._remember(member.id)
-                    if not rest:
-                        return Route(None, "", r.switched_text.format(name=member.name))
-                    return Route(member.id, rest)
-        state = self._state()
-        names = {m.id: m.name for m in online}
-        recent = [m for m in state.since if m in names]
+        if asked:  # 刚问过「给谁」：回数字或名字（不用 @）
+            if text.isdigit() and 1 <= int(text) <= len(asked):
+                return self._pick(asked[int(text) - 1], "")
+            found = self._match(text, online)
+            if found and not found[1]:
+                return self._pick(found[0], "")
+        elif not (state.last and state.last in by_id):  # 还没和谁说话：只写名字也算点名
+            found = self._match(text, online)
+            if found:
+                return self._pick(*found)
+        recent = [by_id[m] for m in state.since if m in by_id]
         if len(recent) >= 2:
-            listed = "、".join(names[m] for m in recent)
-            return Route(None, text, r.ambiguous_text.format(names=listed))
-        if state.last and state.last in names:
+            listed = "、".join(m.name for m in recent)
+            reply = f"{r.ambiguous_text.format(names=listed)}{self._numbered(recent)}"
+            return self._ask(text, recent, reply)
+        if state.last and state.last in by_id:
             self._remember(state.last)
             return Route(state.last, text)
-        return Route(None, text, f"{r.no_member_text}{self._roster()}")
+        return self._ask(text, online, f"{r.no_member_text}{self._numbered(online)}")
 
     def _remember(self, member: str) -> None:
         """你明确回给了这位：记住她，清掉「上次回话后找过你的人」。"""
         state = self._state()
         state.last = member
         state.since = []
+        state.pending, state.pending_at, state.choices = "", None, []
         self._save(state)
