@@ -15,6 +15,7 @@ from roundtable.core.providers.chatgpt_web import ChatGPTWebProvider
 from roundtable.core.providers.comfyui import ComfyUIProvider
 from roundtable.core.providers.gemini import GeminiProvider
 from roundtable.core.providers.local_tts import LocalTTSProvider
+from roundtable.core.providers.novelai import NovelAIProvider
 from roundtable.core.providers.openai_compat import OpenAICompatProvider
 
 from .conftest import FAKE_KEYS, models_config
@@ -52,6 +53,7 @@ def test_repo_config_with_all_keys_builds_expected_adapters():
         "anthropic": AnthropicProvider,
         "google": GeminiProvider,
         "comfyui": ComfyUIProvider,  # 本地，不需要 key
+        "novelai": NovelAIProvider,
         "local_tts": LocalTTSProvider,
         "chatgpt_web": ChatGPTWebProvider,  # 本地（用自己登录的网页），不需要 key
     }
@@ -64,7 +66,15 @@ def test_repo_config_with_only_openrouter_key():
     providers, unavailable = build_providers(cfg.models, keys, 30)
     # 本地渠道不需要 key
     assert list(providers) == ["openrouter", "comfyui", "local_tts", "chatgpt_web"]
-    assert set(unavailable) == {"openai", "anthropic", "google", "xai", "deepseek", "bailian"}
+    assert set(unavailable) == {
+        "openai",
+        "anthropic",
+        "google",
+        "xai",
+        "deepseek",
+        "bailian",
+        "novelai",
+    }
 
 
 def test_keyless_channel_built_without_key():

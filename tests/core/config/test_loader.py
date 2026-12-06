@@ -247,6 +247,8 @@ def test_repo_config_has_both_channel_kinds():
             continue
         if not m.seat and not set(m.tags) & MAKER_TAGS:
             continue  # 感官的看 / 听工具模型：只在官方渠道有，没有 key 时感官退回上桌模型
+        if not m.seat and not m.enabled:
+            continue  # 只在自家订阅渠道有的工具模型（如订阅出图）：默认关，填了 key 再在本机打开
         assert any(r.channel == "openrouter" for r in m.routes), m.id
 
 

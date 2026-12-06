@@ -26,6 +26,7 @@ async def test_build_from_environment(tmp_path):
         "xai",
         "deepseek",
         "bailian",
+        "novelai",
     }
     reachable = [  # 只走百炼的感官工具模型没有 key 时不可用
         m

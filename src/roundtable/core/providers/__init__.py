@@ -8,6 +8,7 @@ from . import (  # noqa: F401
     fake,
     gemini,
     local_tts,
+    novelai,
     openai_compat,
 )
 from .base import (

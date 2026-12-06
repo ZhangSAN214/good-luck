@@ -16,6 +16,7 @@ FAKE_KEYS = {
     "XAI_API_KEY": "xai-" + "q" * 40,
     "DEEPSEEK_API_KEY": "sk-" + "d" * 32,
     "DASHSCOPE_API_KEY": "sk-" + "b" * 32,
+    "NOVELAI_API_KEY": "pst-" + "n" * 40,
 }
 
 

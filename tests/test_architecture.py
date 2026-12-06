@@ -18,6 +18,7 @@ REVEAL_ALLOWED = {
     "src/roundtable/core/providers/openai_compat.py",
     "src/roundtable/core/providers/gemini.py",
     "src/roundtable/core/providers/anthropic_adapter.py",
+    "src/roundtable/core/providers/novelai.py",
     "src/roundtable/core/search/tavily.py",
     "src/roundtable/core/search/openrouter.py",
     # dsh 工作台：启动时把模型 key 放进 dsh 子进程的环境变量、查余额时放进请求头（docs/DSH.md）
