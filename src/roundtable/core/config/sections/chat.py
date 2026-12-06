@@ -966,12 +966,14 @@ class WeChatRules(_Strict):
     """微信通道（docs/WECHAT.md，2026-12-05 用户定）：成员主动找你、睡醒回你时推到微信；
     你在微信里回，进那位成员的私聊。默认关。
 
-    现在走企业微信自建应用 + 微信插件（``wecom_app``）；以后换官方 ClawBot 只加一种 transport。
+    两种接法（``transport``）：``wecom_app`` 企业微信自建应用 + 微信插件（要公网回调）；
+    ``clawbot`` 微信官方 ClawBot（iLink 接口，扫码登录 ``roundtable wechat-login``，服务器自己去拉，
+    不用公网回调；要你的微信灰度到了 ClawBot 插件）。
     key 只写环境变量名（.env 里填），这里只放不机密的设置。
     """
 
     enabled: bool = False
-    transport: Literal["wecom_app"] = "wecom_app"
+    transport: Literal["wecom_app", "clawbot"] = "wecom_app"
     api_base: str = "https://qyapi.weixin.qq.com"
     agent_id: int = Field(default=0, ge=0)  # 自建应用的 AgentId（应用详情页）
     to_user: str = ""  # 你在企业微信里的账号（通讯录 → 你 → 账号）；只发给这一个人
@@ -979,6 +981,11 @@ class WeChatRules(_Strict):
     secret_env: str = "WECOM_APP_SECRET"
     token_env: str = "WECOM_CALLBACK_TOKEN"
     aes_key_env: str = "WECOM_CALLBACK_AES_KEY"
+    # ClawBot（iLink）：接口地址和版本号是腾讯客户端的值，升级了改这里（docs/WECHAT.md）
+    ilink_base: str = "https://ilinkai.weixin.qq.com"
+    ilink_channel_version: str = "2.4.6"
+    ilink_client_version: int = Field(default=132102, ge=1)  # (主<<16)|(次<<8)|补丁
+    ilink_hold_s: float = Field(default=35.0, ge=5, le=120)  # 长轮询服务器最多挂多久
     poll_seconds: float = Field(default=5.0, ge=1, le=300)  # 多久看一次有没有要推的
     web_quiet_minutes: float = Field(default=10.0, ge=0, le=1440)  # 你刚在网页上说过话就不推
     backlog_minutes: float = Field(default=30.0, ge=1, le=1440)  # 只推这么久以内的（停机后不刷屏）

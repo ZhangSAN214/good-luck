@@ -1,7 +1,8 @@
 """微信通道的总开关（docs/WECHAT.md）：后台每隔几秒把该推的私聊消息发到微信；
-回调里收到你在微信发的话，交给对应成员（由 service 发进私聊）。
+收到你在微信发的话（企业微信走回调，官方 ClawBot 由后台长轮询去拉），交给对应成员
+（由 service 发进私聊）。
 
-只接受 ``to_user``（你自己）发来的消息，别人发的一律不理。
+只接受你本人发来的消息（各接法自己认人），别人发的一律不理。
 
 暂停（网页卡片的开关，``app_settings`` 的 ``wechat:paused``）：不推、收到的话也不交给成员，
 回调 URL 验证照常通过（换设置时不用先恢复）。回调连续验不过（签名 / 解密失败）计数，
@@ -20,16 +21,18 @@ import httpx
 
 from roundtable.core.chat import ChatMember
 from roundtable.core.providers.secrets import KeyRing
+from roundtable.core.wechat.ilink import ClawBot
 from roundtable.core.wechat.relay import Relay, Route
-from roundtable.core.wechat.wecom import Inbound, WeComApp, WeComError, key_names
+from roundtable.core.wechat.transport import Inbound, TransportError
+from roundtable.core.wechat.wecom import WeComApp, key_names
 
 log = logging.getLogger(__name__)
 
 PAUSED_KEY = "wechat:paused"
 CALLBACK_WARN = 3  # 回调连续验不过几次就提醒
 
-# transport 名 → 实现（以后加官方 ClawBot 只在这里登记一种，不在别处写分支）
-TRANSPORTS: dict[str, type[WeComApp]] = {"wecom_app": WeComApp}
+# transport 名 → 实现。别处不按名字写分支：看接法有没有 parse（被动收）/ poll（主动拉）
+TRANSPORTS: dict[str, type[Any]] = {"wecom_app": WeComApp, "clawbot": ClawBot}
 
 
 class WeChatBridge:
@@ -44,7 +47,11 @@ class WeChatBridge:
     ) -> None:
         self.rules = rt.config.roundtable.wechat
         self.app = TRANSPORTS[self.rules.transport](
-            self.rules, keys, transport=transport, clock=clock
+            self.rules,
+            keys,
+            transport=transport,
+            clock=clock,
+            state_file=getattr(rt, "wechat_state", None),
         )
         self.relay = Relay(rt.repo, self.rules, members, rt.budget.now)
         self.members = members
@@ -74,7 +81,7 @@ class WeChatBridge:
         """off 没开 / setup 缺设置 / paused 暂停 / error 出错 / ok 正常。"""
         if not self.enabled:
             return "off"
-        if self.app.missing() or not self.rules.to_user or self.rules.agent_id <= 0:
+        if self.app.needs():
             return "setup"
         if self.paused:
             return "paused"
@@ -95,11 +102,11 @@ class WeChatBridge:
             "callback_warn": self.callback_failures >= CALLBACK_WARN,
             "last_received": self.last_received,
             "transport": self.rules.transport,
-            "can_send": self.app.can_send() and bool(self.rules.to_user),
+            "can_send": self.app.can_send(),
             "can_receive": self.app.can_receive(),
+            "needs": self.app.needs(),  # 还缺什么（.env 变量名、设置项、扫码登录……只有名字）
             "missing_env": self.app.missing(),
-            "to_user_set": bool(self.rules.to_user),
-            "agent_id_set": self.rules.agent_id > 0,
+            "pulls": self.pulls,
             "last_member": names.get(last, last) if last else None,
             "last_sent": self.last_sent,
             "last_error": self.last_error,
@@ -109,14 +116,14 @@ class WeChatBridge:
 
     async def tick(self) -> int:
         """推一轮，返回推出去的条数。一条发不出去就停在它这里，下次再试（连续失败几次跳过）。"""
-        if not self.enabled or self.paused or not self.app.can_send() or not self.rules.to_user:
+        if not self.enabled or self.paused or not self.app.can_send():
             return 0
         sent = 0
         for item in self.relay.pending():
             try:
                 for part in item.parts:
                     await self.app.send_text(part)
-            except WeComError as exc:
+            except TransportError as exc:
                 self.last_error = str(exc)
                 log.warning("微信通道：发不出去（%s）", exc)
                 if not self.relay.failed(item):
@@ -132,22 +139,33 @@ class WeChatBridge:
         """直接回你一句（帮助、提示）。发不出去只记下错误。"""
         try:
             await self.app.send_text(text)
-        except WeComError as exc:
+        except TransportError as exc:
             self.last_error = str(exc)
 
     # ---------- 收 ----------
 
-    def verify(self, params: Mapping[str, str]) -> str:
+    @property
+    def pulls(self) -> bool:
+        """这种接法是不是后台主动去拉消息（官方 ClawBot）。"""
+        return hasattr(self.app, "poll")
+
+    def _callback(self) -> Any:
         if not self.enabled:
-            raise WeComError("微信通道没开")
+            raise TransportError("微信通道没开")
+        if not hasattr(self.app, "parse"):
+            raise TransportError("这种接法不用回调")
+        return self.app
+
+    def verify(self, params: Mapping[str, str]) -> str:
+        app = self._callback()
         try:
-            plain = self.app.verify_url(
+            plain = app.verify_url(
                 params.get("msg_signature", ""),
                 params.get("timestamp", ""),
                 params.get("nonce", ""),
                 params.get("echostr", ""),
             )
-        except WeComError:
+        except TransportError:
             self.callback_failures += 1
             raise
         self.callback_failures = 0
@@ -155,20 +173,31 @@ class WeChatBridge:
 
     def receive(self, params: Mapping[str, str], body: bytes) -> Route | None:
         """解开一条回调。不是你发的、重发的、不是文字的 → 不交给成员（后者回一句提示）。"""
-        if not self.enabled:
-            raise WeComError("微信通道没开")
+        app = self._callback()
         try:
-            msg: Inbound = self.app.parse(
+            msg: Inbound = app.parse(
                 params.get("msg_signature", ""),
                 params.get("timestamp", ""),
                 params.get("nonce", ""),
                 body,
             )
-        except WeComError:
+        except TransportError:
             self.callback_failures += 1
             raise
         self.callback_failures = 0
-        if not self.rules.to_user or msg.user != self.rules.to_user:
+        return self._accept(msg)
+
+    async def pull(self) -> list[Route]:
+        """主动拉一次（长轮询，官方 ClawBot）。还不能拉时抛 NotReady，出错抛 TransportError。"""
+        if not self.enabled or not self.pulls:
+            return []
+        msgs: list[Inbound] = await self.app.poll()
+        routes = [self._accept(m) for m in msgs]
+        return [r for r in routes if r is not None]
+
+    def _accept(self, msg: Inbound) -> Route | None:
+        """一条收到的消息 → 交给谁。不是你发的、暂停中、重复的 → 不交；不是文字的回一句提示。"""
+        if not self.app.is_owner(msg.user):
             return None  # 只认你自己
         if self.paused:
             return None

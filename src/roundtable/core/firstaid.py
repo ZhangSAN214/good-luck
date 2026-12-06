@@ -649,12 +649,7 @@ def check_wechat(status: Mapping[str, Any] | None) -> list[Finding]:
     只看设置填没填、最近出没出错，不显示 key。"""
     if not status or not status.get("enabled"):
         return []
-    missing = list(status.get("missing_env") or [])
-    lack = [*missing]
-    if not status.get("agent_id_set", True):
-        lack.append("wechat.agent_id")
-    if not status.get("to_user_set", True):
-        lack.append("wechat.to_user")
+    lack = [str(x) for x in status.get("needs") or []]
     if lack:
         return [
             Finding(
@@ -663,8 +658,8 @@ def check_wechat(status: Mapping[str, Any] | None) -> list[Finding]:
                 WARN,
                 "微信通道开了但没设完",
                 f"还缺：{'、'.join(lack)}",
-                "key 填 .env，agent_id 和 to_user 写 config/roundtable.local.yaml，"
-                "然后重启（docs/WECHAT.md）",
+                "按 docs/WECHAT.md 补上：key 填 .env、设置写 config/roundtable.local.yaml 后重启；"
+                "官方 ClawBot 是扫码登录（roundtable wechat-login）、再在微信里发一句话",
             )
         ]
     if status.get("callback_warn"):

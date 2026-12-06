@@ -30,6 +30,7 @@ from roundtable.core.steps import check_pipelines
 from roundtable.core.storage import Repository, connect
 from roundtable.core.storage.db import MigrationError
 from roundtable.core.tools import Sandbox, pick_sandbox
+from roundtable.core.wechat.ilink import STATE_FILE as WECHAT_STATE_FILE
 from roundtable.core.wechat.wecom import key_names as wechat_key_names
 
 PROJECT_ROOT = DEFAULT_CONFIG_DIR.parent
@@ -164,6 +165,8 @@ class Runtime:
     weekly: WeeklyCap | None = None  # 渠道每周花费上限（dsh 工作台把自己花的登记进去）
     # 微信通道的 key（企业微信，docs/WECHAT.md）；为空表示没有（测试中注入）
     wechat_keys: KeyRing | None = None
+    # 官方 ClawBot 的登录状态文件（data/wechat_ilink.json）；内存库时为空
+    wechat_state: Path | None = None
 
     @classmethod
     def build(
@@ -304,6 +307,9 @@ class Runtime:
             gamemode=gamemode,
             weekly=weekly,
             wechat_keys=wechat_keys,
+            wechat_state=(
+                None if str(db_path) == ":memory:" else Path(db_path).parent / WECHAT_STATE_FILE
+            ),
         )
 
     def sandbox(self) -> tuple[Sandbox | None, str | None]:

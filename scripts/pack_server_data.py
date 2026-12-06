@@ -48,7 +48,8 @@ SKIP_DIRS = frozenset(
     }
 )
 # data/ 下不搬的文件
-SKIP_FILES = frozenset({"lan_access.json"})  # 服务器上重新设口令
+# 服务器上重新设口令、重新扫码登录微信 ClawBot（登录状态不搬）
+SKIP_FILES = frozenset({"lan_access.json", "wechat_ilink.json"})
 SKIP_SUFFIXES = (".db-wal", ".db-shm", ".db-journal", ".tmp", ".lock")
 
 

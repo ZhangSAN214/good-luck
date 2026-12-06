@@ -91,7 +91,7 @@ def test_round_trip_wechat_to_dm_and_back():
         # 状态页：只给名字和开关，不含 key
         status = c.get("/api/wechat").json()
         assert status["enabled"] and status["can_send"] and status["can_receive"]
-        assert status["last_member"] == "阿一" and status["missing_env"] == []
+        assert status["last_member"] == "阿一" and status["needs"] == [] and not status["pulls"]
         assert all(s not in str(status) for s in (SECRET, TOKEN, AES))
 
 

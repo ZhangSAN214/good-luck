@@ -100,7 +100,7 @@ from roundtable.core.supercomputer.launch import CommandLauncher, HookLauncher
 from roundtable.core.wander import Wanderer
 from roundtable.core.wechat.bridge import WeChatBridge
 from roundtable.core.wechat.relay import VIA as WECHAT_VIA
-from roundtable.core.wechat.wecom import WeComError
+from roundtable.core.wechat.transport import NotReady, TransportError
 from roundtable.core.yourpc import WindowsPc
 
 try:  # dsh 工作台是可拔掉的外设：删掉整个 core/dsh/ 圆桌照常运行（docs/DSH.md，CI「拔掉 dsh」任务）
@@ -177,6 +177,7 @@ class RoundtableService(
         # 微信通道（docs/WECHAT.md）：第一次用到时才建（测试用 use_wechat 换成假的）
         self._wechat: WeChatBridge | None = None
         self._wechat_task: asyncio.Task[None] | None = None
+        self._wechat_pull_task: asyncio.Task[None] | None = None
         # 游戏模式（docs/GAMEMODE.md）：游戏表用「关于你」的；排队补跑朋友圈配图
         self._gamemode_task: asyncio.Task[None] | None = None
         if runtime.gamemode is not None:
@@ -728,8 +729,40 @@ class RoundtableService(
 
     def start_wechat(self) -> None:
         """后台每隔几秒推一轮（只在正式启动的服务里调用；测试直接调 wechat_tick）。"""
-        if self._wechat_task is None and self.rt.config.roundtable.wechat.enabled:
-            self._wechat_task = asyncio.get_running_loop().create_task(self._wechat_loop())
+        if not self.rt.config.roundtable.wechat.enabled:
+            return
+        loop = asyncio.get_running_loop()
+        if self._wechat_task is None:
+            self._wechat_task = loop.create_task(self._wechat_loop())
+        if self._wechat_pull_task is None and self.wechat.pulls:
+            self._wechat_pull_task = loop.create_task(self._wechat_pull_loop())
+
+    async def _wechat_pull_loop(self) -> None:
+        """官方 ClawBot：一直长轮询收你发的话。没登录 / 登录过期时不打接口，隔几秒看一眼
+        登录状态文件（重新扫码后自动接上，不用重启）；出错先等 2 秒，连错 3 次等 30 秒。"""
+        rules = self.rt.config.roundtable.wechat
+        failures = 0
+        while True:
+            try:
+                await self.wechat_pull()
+                failures = 0
+            except NotReady:
+                await asyncio.sleep(rules.poll_seconds)
+            except TransportError as exc:
+                failures += 1
+                self.wechat.last_error = str(exc)
+                await asyncio.sleep(30.0 if failures >= 3 else 2.0)
+            except Exception:  # noqa: BLE001 - 微信出错不影响其他功能
+                log.exception("微信通道：收消息出错")
+                await asyncio.sleep(30.0)
+
+    async def wechat_pull(self) -> int:
+        """拉一次你在微信里发的话，交给成员（后台做）。返回交出去几条。"""
+        routes = await self.wechat.pull()
+        for route in routes:
+            if route.member or route.reply:
+                self._background(self._wechat_deliver(route.member, route.text, route.reply))
+        return len(routes)
 
     async def _wechat_loop(self) -> None:
         while True:
@@ -758,14 +791,14 @@ class RoundtableService(
         """企业微信后台保存回调地址时的验证。签名不对 403。"""
         try:
             return self.wechat.verify(params)
-        except WeComError as exc:
+        except TransportError as exc:
             raise ServiceError(str(exc), 403) from None
 
     def wechat_receive(self, params: dict[str, str], body: bytes) -> None:
         """回调收到一条：验过签名就马上返回（企业微信要 5 秒内回应），交给成员在后台做。"""
         try:
             route = self.wechat.receive(params, body)
-        except WeComError as exc:
+        except TransportError as exc:
             raise ServiceError(str(exc), 403) from None
         if route is not None and (route.member or route.reply):
             self._background(self._wechat_deliver(route.member, route.text, route.reply))

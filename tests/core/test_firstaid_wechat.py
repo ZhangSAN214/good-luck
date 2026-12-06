@@ -10,14 +10,12 @@ def test_off_means_nothing():
 
 
 def test_missing_settings_listed_by_name():
-    (f,) = check_wechat(
-        {"enabled": True, "missing_env": ["WECOM_APP_SECRET"], "agent_id_set": False}
-    )
+    (f,) = check_wechat({"enabled": True, "needs": ["WECOM_APP_SECRET", "wechat.agent_id"]})
     assert f.level == "warn" and "WECOM_APP_SECRET" in f.detail and "wechat.agent_id" in f.detail
 
 
 def test_callback_error_paused_and_ok():
-    base = {"enabled": True, "missing_env": [], "agent_id_set": True, "to_user_set": True}
+    base = {"enabled": True, "needs": []}
     (f,) = check_wechat({**base, "callback_warn": True, "callback_failures": 4})
     assert f.level == "warn" and "Token" in f.fix
     (f,) = check_wechat({**base, "last_error": "企业微信错误 60020：not allow"})

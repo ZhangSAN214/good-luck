@@ -500,6 +500,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="设 / 改访问口令（在跑圆桌的这台机器上用，隐藏输入；服务器上不用开 SSH 隧道）",
     )
     lanpw.add_argument("--port", type=int, default=8000, help="圆桌的端口（默认 8000）")
+    wxlogin = sub.add_parser(
+        "wechat-login",
+        help="微信官方 ClawBot 扫码登录（微信通道的 clawbot 接法；圆桌不经手账号密码）",
+    )
+    wxlogin.add_argument("--wait", type=float, default=480.0, help="最多等你扫码多少秒")
+    wxlogin.add_argument("--logout", action="store_true", help="退出登录（删掉本机的登录状态）")
     gptlogin = sub.add_parser(
         "chatgpt-login",
         help="朋友圈配图用 ChatGPT 网页：弹出浏览器，你自己登录一次（圆桌不经手账号密码）",
@@ -567,6 +573,8 @@ async def run(
         return cmd_doctor(args, out)
     if args.command == "lan-password":  # 只发给本机正在跑的圆桌，不建运行时
         return cmd_lan_password(args, out)
+    if args.command == "wechat-login":  # 只扫码、写本机登录状态，不建运行时
+        return await cmd_wechat_login(args, out)
     if args.command == "chatgpt-login":  # 只开浏览器、改本机开关，不建运行时
         return await cmd_chatgpt_login(args, out)
     if args.command == "sim":  # 自己建临时数据库，不打开真实数据
@@ -942,6 +950,68 @@ def _post_local(url: str, body: dict[str, str]) -> tuple[int, dict[str, Any]]:
             return exc.code, {}
 
 
+async def cmd_wechat_login(
+    args: argparse.Namespace,
+    out: TextIO,
+    *,
+    transport: Any = None,
+    state_file: Path | None = None,
+    ask_code: Callable[[], str] | None = None,
+    sleep: Callable[[float], Awaitable[None]] | None = None,
+) -> int:
+    """微信官方 ClawBot 扫码登录（docs/WECHAT.md）：终端里显示二维码，你用微信扫、在手机上确认。
+    登录信息只存本机 data/wechat_ilink.json，不打印；正在跑的圆桌几秒内自动接上，不用重启。"""
+    from roundtable.core.config import load_config
+    from roundtable.core.runtime import data_dir
+    from roundtable.core.wechat.ilink import STATE_FILE, IlinkApi, IlinkStore
+    from roundtable.core.wechat.login import LoginFailed, login
+
+    store = IlinkStore(state_file or data_dir() / STATE_FILE)
+    if args.logout:
+        store.clear()
+        print("已退出微信 ClawBot 登录（本机的登录状态删掉了）。", file=out)
+        return 0
+    try:
+        rules = load_config().roundtable.wechat
+    except ConfigError as exc:
+        print(f"配置错误：{exc}", file=out)
+        return 2
+
+    def show(content: str) -> None:
+        import segno
+
+        print("用微信扫这个二维码（要先在微信「我 → 设置 → 插件」里有 ClawBot）：", file=out)
+        segno.make(content, error="l").terminal(out=out, compact=True, border=2)
+        print(f"扫不了就用手机浏览器打开：{content}", file=out)
+
+    api = IlinkApi(rules, transport=transport)
+    try:
+        await login(
+            api,
+            store,
+            show=show,
+            say=lambda line: print(line, file=out),
+            ask_code=ask_code or (lambda: input("手机上显示的数字：")),
+            wait_s=args.wait,
+            sleep=sleep,
+        )
+    except LoginFailed as exc:
+        print(f"没登上：{exc}", file=out)
+        return 1
+    finally:
+        await api.aclose()
+    print("登录好了。现在在微信里给 ClawBot 发一句话（比如「在吗」），成员才能找到你。", file=out)
+    from roundtable.core.wechat.bridge import TRANSPORTS
+
+    if not rules.enabled or not hasattr(TRANSPORTS[rules.transport], "poll"):
+        print(
+            "提醒：config/roundtable.local.yaml 里要有 wechat.enabled: true 和 "
+            "wechat.transport: clawbot，改完重启圆桌。",
+            file=out,
+        )
+    return 0
+
+
 async def cmd_chatgpt_login(
     args: argparse.Namespace,
     out: TextIO,
@@ -1025,19 +1095,15 @@ def cmd_doctor(args: argparse.Namespace, out: TextIO) -> int:
     )
     # 微信通道（docs/WECHAT.md）：只看设置填没填
     if error is None and cfg.roundtable.wechat.enabled:
+        from roundtable.core.wechat.bridge import TRANSPORTS
+        from roundtable.core.wechat.ilink import STATE_FILE as WECHAT_STATE
         from roundtable.core.wechat.wecom import key_names as wechat_key_names
 
         w = cfg.roundtable.wechat
-        wnames = wechat_key_names(w)
-        wkeys = KeyRing.from_env(wnames, dotenv_path=PROJECT_ROOT / ".env")
-        found += firstaid.check_wechat(
-            {
-                "enabled": True,
-                "missing_env": [n for n in wnames if not wkeys.has(n)],
-                "agent_id_set": w.agent_id > 0,
-                "to_user_set": bool(w.to_user),
-            }
-        )
+        wkeys = KeyRing.from_env(wechat_key_names(w), dotenv_path=PROJECT_ROOT / ".env")
+        state = (db.parent if db is not None else data_dir()) / WECHAT_STATE
+        app = TRANSPORTS[w.transport](w, wkeys, state_file=state)
+        found += firstaid.check_wechat({"enabled": True, "needs": app.needs()})
     summary = firstaid.summarize(found)
     try:
         rows = numbered(load_changelog())
