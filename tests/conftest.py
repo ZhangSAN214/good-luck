@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import time
+from datetime import UTC
 
 import pytest
 
@@ -13,6 +15,25 @@ from roundtable.core.config.loader import NO_LOCAL_ENV
 # 本机的 config/*.local.yaml 不影响测试。导入时就设：子目录的 conftest 会在
 # pytest_configure 之前导入，并在模块级读配置。
 os.environ[NO_LOCAL_ENV] = "1"
+
+# 测试一律按 UTC 过日子：不少用例拿固定的 UTC 钟点去对「几点发朋友圈、谁在睡觉」，
+# 主时区默认跟随本机，电脑不在 UTC（夏令时的英国、国内）时会算到别的钟点上去。
+# 导入时就设，xdist 的每个工作进程、端到端测试起的服务和浏览器都跟着是 UTC。
+os.environ["TZ"] = "UTC"
+_HAS_TZSET = hasattr(time, "tzset")
+if _HAS_TZSET:
+    time.tzset()
+
+
+@pytest.fixture(autouse=True)
+def _utc_home_zone(request, monkeypatch):
+    """Windows 没有 ``time.tzset``，进程里的本机时区改不了：把「跟随本机」的主时区当成 UTC。
+    测主时区本身的用例（tests/core/test_hometz.py）不动。"""
+    if _HAS_TZSET or request.module.__name__.endswith("test_hometz"):
+        return
+    from roundtable.core.hometz import HomeZone
+
+    monkeypatch.setattr(HomeZone, "local", lambda self, moment: moment.astimezone(self.tz() or UTC))
 
 
 @pytest.fixture(autouse=True)
