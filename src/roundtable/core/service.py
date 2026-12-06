@@ -770,7 +770,7 @@ class RoundtableService(
                 await self.wechat_tick()
             except Exception:  # noqa: BLE001 - 微信出错不影响其他功能，下次再推
                 log.exception("微信通道：推送出错")
-            await asyncio.sleep(self.rt.config.roundtable.wechat.poll_seconds)
+            await asyncio.sleep(self.wechat.interval())
 
     async def wechat_tick(self) -> int:
         return await self.wechat.tick()

@@ -987,6 +987,9 @@ class WeChatRules(_Strict):
     ilink_client_version: int = Field(default=132102, ge=1)  # (主<<16)|(次<<8)|补丁
     ilink_hold_s: float = Field(default=35.0, ge=5, le=120)  # 长轮询服务器最多挂多久
     poll_seconds: float = Field(default=5.0, ge=1, le=300)  # 多久看一次有没有要推的
+    # 你刚在微信里说过话（hot_minutes 分钟内）时看得勤一点，成员一回话就推过去
+    hot_seconds: float = Field(default=1.0, ge=0.2, le=60)
+    hot_minutes: float = Field(default=5.0, ge=0, le=120)
     web_quiet_minutes: float = Field(default=10.0, ge=0, le=1440)  # 你刚在网页上说过话就不推
     backlog_minutes: float = Field(default=30.0, ge=1, le=1440)  # 只推这么久以内的（停机后不刷屏）
     max_chars: int = Field(default=600, ge=50, le=680)  # 一条最多几个字（上限 2048 字节）
@@ -1000,8 +1003,12 @@ class WeChatRules(_Strict):
     help_words: list[str] = Field(default_factory=lambda: ["成员", "帮助", "/help"])
     media_placeholder: str = "[图片或表情，回圆桌看]"
     help_text: str = "直接回就是回给最后找你的那位；开头写「@名字」换人。现在能找的："
-    no_member_text: str = "先写「@名字 想说的话」选一位。现在能找的："
+    no_member_text: str = "这句给谁？回数字或名字就行："
+    unknown_text: str = "没找到「{name}」。回数字或名字选一位："  # 写了 @ 但对不上谁
+    # 名字打错几个字母也认（0～1，越大越严；1 = 必须一字不差）
+    fuzzy_cutoff: float = Field(default=0.7, ge=0.5, le=1.0)
+    pending_minutes: float = Field(default=10.0, ge=0, le=120)  # 问「给谁」时那句话留多久
     not_text_text: str = "现在只能收文字，图片和语音请回圆桌发。"
     # 你上次回话之后有两位以上找过你、这句又没写 @：先问回给谁，不猜（{names} 换成她们的名字）
-    ambiguous_text: str = "这会儿{names}都找过你，这句回给谁？写「@名字 想说的话」。"
+    ambiguous_text: str = "这会儿{names}都找过你，这句回给谁？回数字或名字就行。"
     switched_text: str = "好，现在和{name}说话。"

@@ -27,12 +27,13 @@ class Clock:
         return self.t
 
 
-def setup(rules: WeChatRules | None = None):
+def setup(rules: WeChatRules | None = None, members=None):
+    members = members or MEMBERS
     repo = Env().rt.repo
     for mid, name in (("V1", "阿一"), ("V2", "阿二")):
         repo.ensure_chat_room(f"dm:{mid}", kind="dm", title=name)
     clock = Clock()
-    relay = Relay(repo, rules or WeChatRules(enabled=True), lambda: MEMBERS, clock)
+    relay = Relay(repo, rules or WeChatRules(enabled=True), lambda: members, clock)
     return repo, relay, clock
 
 
@@ -126,8 +127,9 @@ def test_route_mentions_last_member_and_help():
     assert (r.member, r.text) == ("V1", "晚安")
     r = relay.route("@阿二")
     assert r.member is None and "阿二" in r.reply and relay.last_member() == "V2"
-    r = relay.route("@阿三 你好")  # 不可用的不能找：当普通话交给最后那位
-    assert r.member == "V2" and r.text == "@阿三 你好"
+    r = relay.route("@阿三 你好")  # 不可用的不能找：说没找到，列出能找的
+    assert r.member is None and "阿三" in r.reply and "1 阿一" in r.reply
+    assert relay.route("那就好").member == "V2"  # 没换人
     assert relay.route("帮助").reply.startswith("直接回就是")
     assert relay.route("   ").member is None
 
@@ -163,3 +165,40 @@ def test_two_members_since_last_reply_asks_instead_of_guessing():
     for item in relay.pending():
         relay.done(item)
     assert relay.route("好巧").member == "V1"
+
+
+def test_asking_who_keeps_the_sentence_and_accepts_number_or_bare_name():
+    """实测反馈（2026-12-06）：问「给谁」之后回数字或名字就行，刚才那句不用重打。"""
+    repo, relay, _ = setup()
+    r = relay.route("在吗")
+    assert r.member is None and "1 阿一、2 阿二" in r.reply
+    r = relay.route("2")
+    assert (r.member, r.text) == ("V2", "在吗") and "阿二" in r.reply  # 留着的那句交过去
+    assert relay.route("吃了吗").member == "V2"
+    assert relay.route("1").member == "V2"  # 没在问的时候，数字就是普通话
+
+    repo2, relay2, _ = setup()
+    relay2.route("在吗")
+    r = relay2.route("阿一")  # 不写 @
+    assert (r.member, r.text) == ("V1", "在吗")
+
+
+def test_bare_name_and_typos():
+    repo, relay, _ = setup(members=[ChatMember("VA", "Claude", "m", True), MEMBERS[1]])
+    r = relay.route("claude 你好")  # 还没和谁说话：只写名字也算点名，不分大小写
+    assert (r.member, r.text) == ("VA", "你好")
+    r = relay.route("@cluade 在吗")  # 打错字母也认
+    assert (r.member, r.text) == ("VA", "在吗")
+    r = relay.route("@cluade")
+    assert r.member is None and "Claude" in r.reply
+    r = relay.route("@zzzzzz 在吗")
+    assert r.member is None and "zzzzzz" in r.reply
+    assert relay.route("claude 是谁").text == "claude 是谁"  # 已经在和她说话：名字开头的是普通话
+
+
+def test_pending_sentence_expires():
+    repo, relay, clock = setup()
+    relay.route("在吗")
+    clock.t += timedelta(minutes=11)
+    r = relay.route("@阿一")
+    assert r.member is None and "阿一" in r.reply  # 太久了，不再补交那句
