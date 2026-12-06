@@ -112,6 +112,13 @@ channels:
     kind: local
     base_url: https://chatgpt.com
     key_env: null
+  # NovelAI 出图（只出图，用你自己的 NovelAI 订阅）：.env 里填 NOVELAI_API_KEY，再在
+  # config/models.local.yaml 写 model_switches: {novelai-image: true} 打开下面的 novelai-image（见 docs/NOVELAI.md）
+  novelai:
+    adapter: novelai
+    kind: direct
+    base_url: https://image.novelai.net
+    key_env: NOVELAI_API_KEY
   # 本地模型示例（OpenAI 兼容端点，不需要 key）：
   # local:
   #   adapter: openai_compat
@@ -720,6 +727,30 @@ models:
       min_free_vram_mb: 0        # >0 时空闲显存低于它也算在忙（比如在打游戏）
     routes:
       - {channel: comfyui, model: moment_photo_sdxl.json}
+  # NovelAI 出图（2026-12-06，默认关；步骤见 docs/NOVELAI.md）。用你自己的 NovelAI 订阅，不走 API 的钱：
+  # Opus 订阅在 1024×1024 以内、28 步以内出图不扣点数；别的订阅每张扣点数（Anlas）。账本只记美元，所以每张记 0。
+  # free_only：超出不扣点数范围的请求直接拒绝、不发出去。吃标签（image_prompt: tags），不支持参考图。
+  # 路由的 model 是 NovelAI 那边的模型名；出了新模型改这里，新模型要别的请求字段时在 params 里写 body（整个请求体模板）。
+  - id: novelai-image
+    vendor: NovelAI
+    aliases: [NAI]
+    seat: false
+    tier: budget
+    price: {input: 0, output: 0}
+    media_price: {unit: image, usd: 0}
+    tags: [image_gen]
+    image_prompt: tags
+    enabled: false
+    params:
+      width: 832                 # 竖版，像手机照片
+      height: 1216
+      steps: 28
+      scale: 5.0
+      sampler: k_euler_ancestral
+      negative: "lowres, bad anatomy, bad hands, text, error, worst quality, jpeg artifacts, watermark"
+      free_only: true
+    routes:
+      - {channel: novelai, model: nai-diffusion-4-5-full}
   # ChatGPT 网页出图（2026-11-02 用户：开机时用 ChatGPT 网页、全自动，画不了时用 GPT Image 2.5）。
   # 渠道是 kind: local，出图时排在最前；没登录、网页在画别的、会员次数用完、电脑没开圆桌时自动换下一个。
   # 网页改版找不到按钮时，在 models.local.yaml 的 model_params 里改 selectors（见 docs/CHATGPT_WEB.md）。
